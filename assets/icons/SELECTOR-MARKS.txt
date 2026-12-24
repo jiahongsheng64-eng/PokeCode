@@ -1,0 +1,13 @@
+Native selector marks
+
+claude-selector.png: 280x280 transparent raster of claude-welcome.svg.
+antigravity-selector.png: 280x280 transparent raster of antigravity.svg.
+antigravity-shortcut.ico: transparent renders of antigravity.svg at native icon
+sizes 16, 20, 24, 32, 40, 48, 64, 128 and 256 pixels, for the Antigravity window,
+system tray and task notifications. Claude's existing ICO remains unchanged.
+
+Both are rendered from the repository's unmodified official SVG masters using
+Chromium. Geometry and original colors are preserved; these derivatives avoid
+starting a browser just to display the native mode selector. Source provenance
+remains in the SVG master and ANTIGRAVITY-SOURCE.txt. No network or user profile
+data is included in the assets.

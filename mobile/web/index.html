@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<title>PokeCode</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="model.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<main id="pair">
+  <header><img src="logo.svg" alt="">PokeCode</header>
+  <section>
+    <svg class="illustration" viewBox="0 0 290 140" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+      <path class="screen" d="M28 104V39Q28 32 35 32H167Q174 32 174 39V104Z"/>
+      <path d="M19 104H183Q182 113 174 113H29Q21 113 19 104Z"/>
+      <path opacity=".36" d="M41 46H160M42 39H43M49 39H50M56 39H57"/>
+      <g class="pet" stroke="none"><path fill="#cf704e" d="M79 62H121V69H128V82H121V88H117V94H112V88H108V94H103V88H94V94H89V88H85V94H80V88H79V82H72V69H79Z"/><path fill="#302319" d="M85 68H89V74H85ZM111 68H115V74H111Z"/></g>
+      <path class="signal" stroke-dasharray="2 7" d="M143 76C158 76 165 61 185 61S209 78 231 78"/>
+      <g transform="rotate(9 244 78)"><rect class="screen" x="222" y="41" width="46" height="78" rx="9"/><path d="M239 49H251M241 112H249"/><path stroke="#cf704e" stroke-width="3" d="M235 78L242 85L255 71"/></g>
+      <path stroke="#cf704e" d="M195 18L194 28M207 27L202 34M214 41L206 43"/>
+    </svg>
+    <h1 id="pairTitle">把工作台带在身边</h1>
+    <p id="intro">在电脑上打开 PokeCode<br>进入「设置 → 手机连接」生成配对码</p>
+    <strong hidden id="code"></strong>
+    <button class="primary" id="scan"><span data-icon="scan"></span>扫描配对码</button>
+    <button hidden id="cancel">取消配对</button>
+    <p id="pairError" class="error" role="status"></p>
+  </section>
+  <small><span data-icon="lock"></span> 通过 Wi-Fi 或 Tailscale 直连电脑</small>
+</main>
+<main id="app" hidden>
+  <header class="bar">
+    <button id="menu" aria-label="会话列表" data-icon="menu"></button>
+    <button id="title"><b>PokeCode</b><small id="sub">连接中</small></button>
+    <button data-new aria-label="新聊天" data-icon="new"></button>
+  </header>
+  <aside id="banner" hidden role="status"><span></span><button id="retry">重连</button></aside>
+  <section id="feed" aria-label="聊天记录"></section>
+  <button id="down" data-icon="down" aria-label="回到底部" hidden></button>
+  <div id="foot">
+    <div id="queue" hidden></div>
+    <section id="composer">
+      <textarea id="draft" rows="1" placeholder="给 Claude 发消息…" aria-label="消息" maxlength="16000"></textarea>
+      <div class="tools">
+        <button id="info"><img src="logo.svg" alt=""><span id="model"></span><i data-icon="chevron"></i></button>
+        <button data-icon="send" id="send" aria-label="发送" disabled></button>
+      </div>
+    </section>
+    <p id="readonly" hidden>仅查看 · 在电脑上管理配对权限</p>
+  </div>
+</main>
+<div id="overlay" hidden></div>
+<nav id="drawer" hidden>
+  <header class="bar"><img src="logo.svg" alt=""><b>PokeCode</b><button aria-label="新聊天" data-new data-icon="new"></button></header>
+  <label class="search"><i data-icon="search"></i><input type="search" id="search" placeholder="搜索项目和对话"></label>
+  <div id="threads"></div>
+  <button id="settings"><i class="status"></i><span id="server">电脑连接</span><i data-icon="gear"></i></button>
+</nav>
+<dialog id="sheet"><div id="sheetBody"></div><button id="close">取消</button></dialog>
+<div hidden id="toast" role="status"></div>
+</body></html>

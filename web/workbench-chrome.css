@@ -1,0 +1,142 @@
+/* One compact header height shared by the conversation and the side workspace. */
+body.wb-enabled{--wb-topbar-height:48px}
+.wb-enabled .wb-topbar{height:var(--wb-topbar-height);min-height:var(--wb-topbar-height);flex-shrink:0;padding:0 90px 0 18px;box-sizing:border-box}
+.wb-enabled .wb-breadcrumb{gap:7px;line-height:1.4;align-items:center}
+.wb-enabled .wb-details-head.wb-side-head{height:var(--wb-topbar-height);min-height:var(--wb-topbar-height);padding-top:3px;padding-bottom:3px;align-items:center}
+.wb-enabled .wb-side-tabs{height:32px;align-items:center}
+.wb-enabled .wb-side-tab{max-height:31px;border-radius:7px}
+.wb-enabled .wb-side-tab-select{padding-top:4px;padding-bottom:4px;min-height:29px;box-sizing:border-box}
+.wb-enabled .wb-side-tab-close{padding-top:5px;padding-bottom:5px}
+.wb-enabled .wb-side-new{height:28px}
+.wb-enabled .wb-workspace-controls{height:var(--wb-topbar-height)}
+.wb-enabled .wb-workspace-controls .wb-icon{height:28px}
+@media(max-width:740px){.wb-enabled .wb-topbar{padding-left:13px;padding-right:82px}}
+
+/* Quiet process suffix beside the conversation title; never shrink the chat controls. */
+.wb-enabled #wb-cli-process{flex:none;color:var(--wb-muted);font-size:11px;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+
+.wb-enabled #wb-cli-process { display: inline-flex; align-items: center; gap: 4px; }
+.wb-enabled #wb-cli-process[hidden] { display: none; }
+.wb-enabled #wb-cli-pin { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 5px; padding: 4px; background: transparent; color: var(--wb-muted); cursor: pointer; transition: color 120ms, background-color 120ms; }
+.wb-enabled #wb-cli-pin svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.wb-enabled #wb-cli-pin:hover { background: var(--wb-raised); color: var(--wb-text); }
+.wb-enabled #wb-cli-pin[aria-pressed=true] { color: var(--wb-accent); background: var(--wb-raised); }
+.wb-enabled #wb-cli-pin:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+@media(prefers-reduced-motion:reduce) { .wb-enabled #wb-cli-pin { transition: none; } }
+
+/* A continuous conversation surface, softly clipped inside the window. */
+.wb-enabled .wb-shell { background: var(--wb-sidebar); }
+.wb-enabled .wb-main { background: var(--wb-bg); border-radius: 14px; overflow: hidden; }
+.wb-enabled .wb-topbar { position: relative; z-index: 2; border-bottom: 0; background: var(--wb-bg); }
+.wb-enabled .wb-topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -12px; height: 12px; background: linear-gradient(to bottom,var(--wb-bg),transparent); pointer-events: none; }
+.wb-enabled .wb-breadcrumb { gap: 8px; }
+.wb-enabled .wb-breadcrumb strong { font: 510 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif; letter-spacing: 0; }
+.wb-enabled .wb-breadcrumb small { font: 400 13px/1.5 var(--wb-font); }
+.wb-enabled #wb-crumb-separator { color: var(--wb-dim); }
+
+/* The splitter owns its hover affordance; the sidebar has no permanent seam. */
+.wb-enabled .wb-sidebar { border-right: 0; }
+.wb-enabled .wb-account-bar { border-top: 0; }
+.wb-enabled .wb-sidebar-splitter::after { content: ""; position: absolute; top: 12px; bottom: 12px; left: 2px; width: 1px; border-radius: 1px; background: var(--wb-muted); opacity: 0; transition: opacity 130ms ease; pointer-events: none; }
+.wb-enabled .wb-sidebar-splitter:hover::after,
+.wb-enabled .wb-sidebar-splitter:focus-visible:not([data-pointer-focus])::after,
+.wb-enabled .wb-shell.wb-resizing .wb-sidebar-splitter:focus::after { opacity: .42; }
+@media(prefers-reduced-motion:reduce) { .wb-enabled .wb-sidebar-splitter::after { transition: none; } }
+@media(forced-colors:active) { .wb-enabled .wb-sidebar-splitter:focus-visible::after { background: Highlight; opacity: 1; } }
+
+/* Compact header controls keep a comfortable hit target around smaller glyphs. */
+.wb-enabled .wb-topbar { padding-right: 79px; gap: 8px; }
+.wb-enabled .wb-topbar #o-chat-menu,
+.wb-enabled .wb-workspace-controls .wb-icon { box-sizing: border-box; width: 28px; height: 28px; padding: 6px; border: 0; border-radius: 7px; background: transparent; color: var(--wb-muted); cursor: pointer; }
+.wb-enabled .wb-topbar #o-chat-menu svg,
+.wb-enabled .wb-workspace-controls .wb-icon svg { width: 15px; height: 15px; stroke-width: 1.5; }
+.wb-enabled .wb-topbar #o-chat-menu:is(:hover,[aria-expanded=true]),
+.wb-enabled .wb-workspace-controls .wb-icon:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-raised); }
+.wb-enabled .wb-workspace-controls .wb-icon:disabled { cursor: default; }
+.wb-enabled #wb-cli-pin { width: 22px; height: 22px; padding: 5px; }
+.wb-enabled #wb-cli-pin svg { width: 12px; height: 12px; }
+.wb-chat-actions { display: flex; flex-direction: column; gap: 2px; padding: 5px; border-radius: 12px; border-color: color-mix(in srgb,var(--wb-text) 12%,transparent); box-shadow: 0 12px 32px #0003,0 2px 6px #0002; }
+.wb-chat-actions .wb-chat-action { display: flex; align-items: center; gap: 10px; flex: none; width: 100%; min-height: 34px; box-sizing: border-box; margin: 0; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--wb-text); font: 400 13px/1.5 var(--wb-font); text-align: left; cursor: pointer; transition: background-color 100ms ease; }
+.wb-chat-action > svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--wb-muted); }
+.wb-chat-action > span { min-width: 0; }
+.wb-chat-action > kbd { margin-left: auto; padding: 0; border: 0; background: none; color: var(--wb-dim); font: 400 11px/1.5 var(--wb-font); white-space: nowrap; }
+.wb-chat-actions .wb-chat-action:is(:hover,:focus-visible) { outline: none; background: var(--wb-raised); }
+.wb-chat-action-separator { height: 1px; flex: none; margin: 4px 7px; background: var(--wb-border); }
+@media(max-width:740px) { .wb-enabled .wb-topbar { padding-right: 75px; } }
+@media(prefers-reduced-motion:reduce) { .wb-chat-actions,.wb-chat-actions .wb-chat-action { transition: none; animation: none; } }
+@media(forced-colors:active) { .wb-chat-actions .wb-chat-action:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; } }
+.wb-enabled .wb-mode-switch { width:26px; height:26px; margin-left:-4px; padding:5px; flex:none; }
+.wb-enabled .wb-mode-switch svg { width:15px; height:15px; }
+.sidebar-collapsed .wb-mode-switch { display:none; }
+.o-permission-options { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+
+/* Home stays accessible in the compact rail; the hover panel never resizes chat. */
+.wb-enabled .wb-sidebar{position:relative}
+.wb-enabled .wb-shell .wb-home-shortcut{display:none;position:absolute;left:12px;top:9px;width:30px;height:30px;flex:none;border-radius:9px;color:var(--wb-muted);z-index:2}
+.wb-enabled .wb-shell .wb-home-shortcut svg{width:20px;height:20px;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.wb-enabled .wb-shell .wb-home-shortcut:hover,.wb-enabled .wb-shell .wb-home-shortcut.active{background:var(--wb-raised);color:var(--wb-text)}
+.wb-enabled .wb-shell.sidebar-collapsed .wb-home-shortcut{display:grid;position:relative;left:auto;top:auto;align-self:center;margin:0 0 2px}
+/* A separate flyout starts after the rail; rail buttons never move. */
+.wb-enabled .wb-shell .wb-hover-sidebar{position:absolute;z-index:45;left:58px;top:0;bottom:0;width:min(var(--wb-peek-width),calc(100% - 74px));display:flex;flex-direction:column;gap:2px;padding:12px 8px 10px;box-sizing:border-box;background:var(--wb-sidebar);border:1px solid var(--wb-border);border-radius:14px;box-shadow:8px 0 24px #0002;animation:wb-sidebar-peek 150ms ease-out}
+.wb-enabled .wb-shell .wb-hover-sidebar[hidden]{display:none}
+.wb-enabled .wb-shell .wb-hover-sidebar .wb-hover-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px 10px}
+.wb-hover-heading strong{font-size:15px;font-weight:600}
+.wb-enabled .wb-shell .wb-hover-sidebar .wb-projects{display:block;flex:1}
+.wb-enabled .wb-shell .wb-hover-sidebar .wb-project-title{display:flex}
+.wb-enabled .wb-shell .wb-hover-sidebar .wb-nav{justify-content:flex-start;padding:5px 12px;min-height:29px;font-size:12px;gap:9px}
+.wb-enabled .wb-shell .wb-hover-sidebar .wb-nav span{display:inline}
+.wb-enabled .wb-shell .wb-hover-sidebar .wb-nav svg{width:16px;height:16px}
+@keyframes wb-sidebar-peek{from{opacity:.65;transform:translateX(8px)}to{opacity:1;transform:none}}
+.wb-enabled .wb-shell .wb-account-bar{margin-top:auto;border:0}
+.wb-enabled .wb-shell .wb-account-bar .wb-quota-shortcut{order:1;margin:0;padding:0;flex:none}
+.wb-enabled .wb-shell:not(.sidebar-collapsed) .wb-account-bar .wb-account{order:0;gap:6px;padding-left:1px;padding-right:0}
+.wb-enabled .wb-shell:not(.sidebar-collapsed) .wb-account-bar .wb-quota-ring{width:30px;height:32px}
+.wb-enabled .wb-shell:not(.sidebar-collapsed) .wb-account-bar .wb-quota-gauge{width:28px;height:28px;inset:2px 1px}
+.wb-enabled .wb-shell:not(.sidebar-collapsed) .wb-account-bar .wb-quota-particles{width:28px;height:28px;inset:2px 1px}
+.wb-enabled .wb-shell .wb-account-bar .wb-theme-toggle{order:2}
+.wb-enabled .wb-shell .wb-account-bar .wb-account-settings{order:3}
+.wb-enabled .wb-shell.sidebar-collapsed .wb-account-bar .wb-quota-shortcut{order:-1;margin-bottom:2px}
+@media(prefers-reduced-motion:reduce){.wb-enabled .wb-shell .wb-hover-sidebar{animation:none}}
+.wb-thread-row .wb-pin-mark{display:inline-flex;flex:none;color:var(--wb-muted)}
+.wb-thread-row .wb-pin-mark svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+.wb-thread-row .wb-thread-rename{
+  position:absolute;inset:0;box-sizing:border-box;width:100%;min-width:0;z-index:2;
+  border:1px solid var(--wb-border);border-radius:8px;background:var(--wb-panel);
+  color:var(--wb-text);font:inherit;font-size:var(--wb-type-control);padding:0 8px;outline:0;
+}
+.wb-thread-row:has([aria-expanded="true"]){background:var(--wb-raised)}
+.wb-thread-row [data-menu]{pointer-events:none}
+.wb-thread-quick{display:none}
+@media(hover:hover) and (pointer:fine){
+  .wb-thread-row .wb-thread-quick{
+    display:flex;position:absolute;right:5px;top:50%;transform:translateY(-50%);
+    gap:1px;opacity:0;pointer-events:none;transition:opacity 100ms ease;
+  }
+  .wb-thread-row .wb-thread-quick .wb-icon{width:24px;height:24px;padding:5px;margin:0;opacity:1;border-radius:6px}
+  .wb-thread-quick .wb-icon svg{width:14px;height:14px}
+  .wb-thread-row:not(:has(.wb-thread-rename)):is(:hover,:focus-within) .wb-thread-quick{opacity:1;pointer-events:auto}
+  .wb-thread-row:is(:hover,:focus-within) .wb-thread{padding-right:58px}
+  .wb-thread-row .wb-icon[data-menu]{display:none}
+}
+@media(prefers-reduced-motion:reduce){.wb-thread-row .wb-thread-quick{transition:none}}
+.wb-thread-row:is(:hover,:focus-within) [data-menu],.wb-thread-row [data-menu][aria-expanded=true]{pointer-events:auto;opacity:1}
+@media(hover:none){.wb-thread-row [data-menu]{pointer-events:auto;opacity:.75}}
+.wb-enabled .wb-chat-actions.wb-thread-popup{
+  padding:5px;border:1px solid color-mix(in srgb,var(--wb-text) 9%,transparent);
+  border-radius:14px;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
+  background:var(--float,var(--wb-panel));color:var(--wb-text);box-shadow:0 8px 26px #0002,0 2px 6px #0001;
+}
+.wb-enabled .wb-thread-popup .wb-chat-action{gap:9px;min-height:31px;padding:6px 9px;font-size:13px;line-height:1.4}
+.wb-thread-popup .wb-chat-action>svg{stroke-width:1.55;color:inherit}
+.wb-thread-popup .wb-chat-action>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-thread-popup .wb-chat-action>svg:last-child{margin-left:auto;color:var(--wb-muted);width:13px;height:13px}
+.wb-thread-popup .wb-chat-action[aria-expanded=true]{background:var(--wb-raised)}
+.wb-thread-popup .wb-chat-action>kbd{font:12px var(--wb-font);color:var(--wb-dim)}
+.wb-thread-popup .wb-thread-sub[popover]{position:fixed;inset:auto;margin:0;width:min(200px,calc(100vw - 12px));max-height:min(360px,calc(100vh - 16px))}
+.wb-thread-popup .wb-thread-sub[popover]:not(:popover-open){display:none}
+@media(prefers-reduced-motion:no-preference){
+  body.wb-enabled .wb-thread-popup.wb-chat-actions[data-placement],.wb-thread-sub:popover-open{
+    animation:wb-context-reveal .12s ease-out!important;transform-origin:top left;
+  }
+  @keyframes wb-context-reveal{from{opacity:0;transform:scale(.982) translateY(2px)}to{opacity:1;transform:none}}
+}

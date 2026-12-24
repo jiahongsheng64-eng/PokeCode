@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+:root{color-scheme:light;font:12.5px/1.45 "Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;color:#17241d;background:#fff}
+*{box-sizing:border-box} body{margin:0} [hidden]{display:none!important} main{padding:15px 17px 11px} header,.section-title,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{display:flex;align-items:center;gap:8px;min-width:0} .brand b{font-size:13.5px;white-space:nowrap} .tag{font-size:11px;color:#3d5347;background:#edf3ef;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.state{margin:8px 0 0;font-size:12px;color:#41564a} .elapsed{margin:2px 0 0;font-size:11px;color:#667a6e}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:11px} .metrics div{background:#f5f8f6;border:1px solid #e4ece7;border-radius:10px;padding:9px 11px;min-width:0} .metrics b{display:block;font-size:15px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+section{margin-top:13px}.section-title{margin-bottom:4px}.section-title h2{margin:0;font-size:13px}.meta{font-size:11px;color:#63776a;font-weight:500}
+.transfer{grid-template-columns:1fr 1fr 1fr}
+footer{margin-top:13px;padding-top:9px;border-top:1px solid #e8efeb;justify-content:flex-end;gap:7px} button{font:inherit;border-radius:8px;padding:6px 11px;border:1px solid #d5e0d9;background:#fff;color:#17241d;cursor:pointer} button:hover{background:#f2f6f3} button:disabled{opacity:.5;cursor:default} #home{background:#1f6f4a;border-color:#1f6f4a;color:#fff} #home:hover{background:#185b3c} #quit{color:#9a2f2f;border-color:#ead6d6}
+</style></head><body><main>
+<header><div class="brand"><b>PokeCode</b><span class="tag" id="mode">个人 SSH 模式</span></div></header>
+<p class="state" id="state">正在读取状态…</p><p class="elapsed" id="elapsed"></p>
+<div class="metrics"><div><span class="meta" id="label1">挂载目录</span><b id="value1">0 个</b></div><div><span class="meta" id="label2">挂载时长</span><b id="value2">00:00:00</b></div></div>
+<section><div class="section-title"><h2>传输统计</h2></div><div class="metrics transfer"><div><span class="meta">发送</span><b id="sent">0 B</b></div><div><span class="meta">接收</span><b id="received">0 B</b></div><div><span class="meta">文件操作</span><b id="files">0 次</b></div></div></section>
+<footer><button id="home">打开主窗口</button><button id="secondary">重连</button><button id="quit">退出</button></footer>
+</main><script>
+const $=id=>document.getElementById(id), send=(op,extra={})=>window.chrome?.webview?.postMessage(Object.assign({op},extra)) ?? window.webkit?.messageHandlers?.tray?.postMessage(Object.assign({op},extra));
+const fmt=new Intl.NumberFormat('zh-CN');
+const set=(id,text)=>{$(id).textContent=text};
+const duration=s=>[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
+const bytes=n=>{for(const [unit,size] of [['GB',1073741824],['MB',1048576],['KB',1024]])if(n>=size)return (n/size).toFixed(1)+' '+unit;return n+' B'};
+window.trayStatus=(data)=>{
+ const m=data.mount??{};set('label1','挂载目录');set('value1',(m.count??0)+' 个');set('label2','挂载时长');set('value2',duration(Math.floor(m.durationSeconds??0)));
+ set('state',m.message||'未挂载目录');set('elapsed',data.host?.enabled?'本机控制已启用':m.activeTransfers?'传输中 '+m.activeTransfers+' 项':'');
+ set('sent',bytes(m.bytesToServer??0));set('received',bytes(m.bytesToLocal??0));set('files',fmt.format(m.completedFiles??0)+' 次');
+ $('quit').disabled=!!data.exiting;
+};
+$('home').onclick=()=>send('home');$('quit').onclick=()=>send('quit');$('secondary').onclick=()=>send('reconnect');
+document.addEventListener('keydown',e=>{if(e.key==='Escape')send('close')});
+new ResizeObserver(()=>send('size',{height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)})).observe(document.querySelector('main'));
+send('ready');
+</script></body></html>

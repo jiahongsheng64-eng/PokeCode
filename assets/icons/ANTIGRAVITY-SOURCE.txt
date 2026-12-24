@@ -1,0 +1,4 @@
+Antigravity icon, unchanged official full-color SVG.
+Source: https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg
+Press assets: https://antigravity.google/press/
+Retrieved for identification of the supported official Antigravity CLI integration.

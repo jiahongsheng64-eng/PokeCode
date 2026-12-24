@@ -1,0 +1,70 @@
+/* A quiet, warm day palette; dark mode keeps its existing surfaces. */
+:root.wb-gateway.wb-light,body.wb-enabled.wb-light{
+  --wb-bg:#fcfbf9;
+  --wb-sidebar:#f6f4f1;
+  --wb-panel:#f9f7f4;
+  --wb-raised:#efede9;
+  --wb-border:#e5e1db;
+  --wb-text:#2b2926;
+  --wb-accent:#504a43;
+  --wb-code:#39342e;
+  --wb-menu-light-surface:#fffdfa;
+}
+.wb-enabled.wb-light .wb-composer{background:#f2f0ed;border-color:#e2ded7;box-shadow:0 1px 2px #322b1f03}
+
+.wb-light .wb-popover{background:var(--wb-menu-light-surface)}
+.wb-light .wb-composer-popover{--wb-menu-surface:var(--wb-menu-light-surface)}
+.wb-light .wb-side-path{background:var(--wb-raised)}
+
+/* Only an empty, visible conversation gets the centered welcome composition. */
+.wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome){
+  display:grid;
+  grid-template-rows:var(--wb-welcome-header-height,var(--wb-topbar-height,54px)) minmax(24px,1.1fr) auto auto minmax(24px,1fr);
+}
+.wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome)>.wb-topbar{grid-row:1}
+.wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome)>.wb-chat-scroll{
+  grid-row:3;
+  flex:none;
+  min-height:0;
+  overflow:visible;
+  padding:0 clamp(12px,3vw,32px) 34px;
+}
+.wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome)>.wb-composer-wrap{grid-row:4;min-width:0;padding-top:0;padding-bottom:0}
+.wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome) .wb-transcript{display:block;min-height:0;width:100%}
+.wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome) .wb-composer{padding:16px 15px 12px}
+.wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome) .wb-context-row:has(>#wb-run-label:empty){display:none}
+.wb-enabled .wb-shell .wb-main:has(.wb-welcome) .wb-input{min-height:64px}
+.wb-welcome{display:block;min-height:0;padding:0;text-align:center}
+.wb-welcome .wb-welcome-heading{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
+  margin:0;
+  color:var(--wb-text);
+  font-family:Georgia,"Times New Roman",serif;
+  font-size:clamp(2rem,3.1vw,3rem);
+  font-weight:400;
+  line-height:1.2;
+  letter-spacing:-.025em;
+}
+.wb-welcome-heading img{display:block;width:clamp(34px,3.1vw,46px);height:clamp(34px,3.1vw,46px);flex-shrink:0}
+.wb-welcome-next{display:flex;justify-content:center;margin-top:20px}.wb-welcome-next .wb-action{display:inline-flex;align-items:center;gap:7px;border-radius:10px}.wb-welcome-next svg{width:14px;height:14px}
+.wb-welcome .wb-preview-label{margin:16px 0 0;font-size:var(--wb-type-caption);line-height:1.6}
+.wb-preparing-heading{display:flex;align-items:center;justify-content:center;gap:18px;text-align:left}
+.wb-clawd{display:block;width:96px;height:74px;object-fit:contain;image-rendering:pixelated;flex:none;pointer-events:none}
+.wb-preparing h1{margin:0 0 8px;font:500 clamp(20px,2.2vw,28px)/1.35 var(--wb-font);letter-spacing:0}
+.wb-preparing p{margin:0;font:400 13px/1.6 var(--wb-font);color:var(--wb-muted)}
+.wb-preparing-track{width:min(240px,100%);height:3px;overflow:hidden;background:var(--wb-border);border-radius:3px;margin-top:12px}.wb-preparing-track>span{display:block;width:35%;height:100%;background:#cc8068;border-radius:3px;animation:wb-preparing-slide 1.7s ease-in-out infinite}
+@keyframes wb-preparing-slide{from{transform:translateX(-100%)}to{transform:translateX(385%)}}
+@container workbench-main (max-width:480px){.wb-preparing-heading{gap:10px}.wb-clawd{width:68px;height:56px}.wb-preparing h1{font-size:19px}.wb-preparing p{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.wb-preparing-track>span{animation:none;transform:translateX(90%)}}
+@media(max-height:600px){
+  .wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome){grid-template-rows:var(--wb-welcome-header-height,var(--wb-topbar-height,54px)) minmax(8px,1fr) auto auto minmax(8px,.7fr)}
+  .wb-main:has(>.wb-chat-scroll:not([hidden]) .wb-welcome)>.wb-chat-scroll{padding-bottom:20px}
+  .wb-welcome .wb-welcome-heading{font-size:2rem}
+  .wb-welcome-heading img{width:34px;height:34px}
+  .wb-enabled .wb-shell .wb-main:has(.wb-welcome) .wb-input{min-height:46px}
+}
+
+.wb-shell.wb-welcome-open { --wb-welcome-header-height: 0px; }

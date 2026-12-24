@@ -1,0 +1,565 @@
+using Renci.SshNet;
+using Renci.SshNet.Common;
+using Renci.SshNet.Messages.Transport;
+using System.Diagnostics;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace PokeCode.Core;
+
+public sealed partial class SshSession : IDisposable
+{
+    private static readonly TimeSpan SshConnectTimeout=TimeSpan.FromSeconds(18);
+    private SshClient? client;
+    private string remoteDirectory = "";
+    private string prefix = "";
+    private string observedEgressIp = "";
+    private readonly SemaphoreSlim operations = new(1, 1);
+    private long lastControlActivityAt;
+    private void MarkControlActivity()=>Interlocked.Exchange(ref lastControlActivityAt,Environment.TickCount64);
+    private readonly List<IDisposable> tunnels = [];
+    private bool tunnelsClosed;
+    private int disposed;
+    private void AddTunnel(IDisposable tunnel)
+    {
+        lock(tunnels){if(tunnelsClosed){tunnel.Dispose();throw new ObjectDisposedException(nameof(SshSession));}tunnels.Add(tunnel);}
+    }
+    private void RemoveTunnel(IDisposable tunnel){lock(tunnels)tunnels.Remove(tunnel);}
+    private void ClearTunnels(bool closing=false)
+    {
+        IDisposable[] snapshot;lock(tunnels){tunnelsClosed|=closing;snapshot=tunnels.ToArray();tunnels.Clear();}
+        foreach(var tunnel in snapshot)try{tunnel.Dispose();}catch{}
+    }
+    private readonly string dataDirectory;
+    private byte[]? trustedKey;
+    private string hostKeyName = "";
+    private ConnectionSettings? connection;
+    public ServerInfo? Server { get; private set; }
+    public string Fingerprint { get; private set; } = "";
+    public string Host => connection?.Host ?? "";
+    public int Port => connection?.Port ?? 22;
+    public string LoginUsername => connection?.Username ?? "";
+    public string KeyPath { get; private set; } = "";
+    public string KnownHostsPath => Path.Combine(dataDirectory, "known_hosts");
+    public event Action<string>? Log;
+    public event Action<string>? DirectoryLog;
+    public event Action<string,string>? ConnectionFault;
+    private void ObserveConnectionFault(string stage,Exception error)=>ConnectionFault?.Invoke(stage,error.GetType().Name);
+    public bool IsConnected => client?.IsConnected == true;
+
+    public SshSession(string? dataDirectory = null)
+    {
+        this.dataDirectory = dataDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SafeCode");
+        Directory.CreateDirectory(this.dataDirectory);
+    }
+    public async Task<ServerInfo> ConnectAsync(ConnectionSettings settings, Func<HostKeyInfo, bool> confirmHost, CancellationToken cancellationToken = default,bool probeEgress=true,bool fastStartup=false)
+    {
+        if (Uri.CheckHostName(settings.Host) == UriHostNameType.Unknown || settings.Port is < 1 or > 65535)
+            throw new ArgumentException("服务器地址或端口无效。");
+        if (!Regex.IsMatch(settings.Username, @"^[a-zA-Z_][a-zA-Z0-9_.-]{0,31}$")) throw new ArgumentException("用户名格式无效。");
+        connection = settings;
+        var alternative=fastStartup?TrustedAlternative(settings):null;
+        HostTrustRequiredException? trustRequired=null;
+        SshClient OpenTransport(string address)
+        {
+            var info = new PasswordConnectionInfo(address,settings.Port,settings.Username,settings.Password)
+            {
+                Timeout=alternative==null?SshConnectTimeout:TimeSpan.FromSeconds(10),
+                RetryAttempts=alternative==null?2:1
+            };
+            var transport=new MountSshClient(info){KeepAliveInterval=TimeSpan.FromSeconds(20)};
+            transport.ErrorOccurred+=(_,error)=>ObserveConnectionFault("ssh_transport",error.Exception);
+            transport.HostKeyReceived+=(_,e)=>
+            {
+                var fingerprint="SHA256:"+Convert.ToBase64String(SHA256.HashData(e.HostKey)).TrimEnd('=');
+                try
+                {
+                    e.CanTrust=address==settings.Host?VerifyOrConfirm(settings,fingerprint,confirmHost)
+                        :alternative?.Fingerprint==fingerprint;
+                }
+                catch(HostTrustRequiredException error){trustRequired=error;e.CanTrust=false;}
+                if(!e.CanTrust)return;
+                trustedKey=e.HostKey.ToArray();Fingerprint=fingerprint;
+                using var bytes=new MemoryStream(e.HostKey);using var reader=new BinaryReader(bytes);
+                int length=System.Net.IPAddress.NetworkToHostOrder(reader.ReadInt32());
+                hostKeyName=Encoding.ASCII.GetString(reader.ReadBytes(length));
+            };
+            return transport;
+        }
+        client=OpenTransport(settings.Host);
+        try
+        {
+            long connectStarted=Stopwatch.GetTimestamp();
+            try{await client.ConnectAsync(cancellationToken);}
+            catch(Exception ex)when(alternative!=null&&trustRequired==null&&!cancellationToken.IsCancellationRequested&&IsRouteFailure(ex))
+            {
+                DisposeMountResource(client);
+                client=OpenTransport(alternative.Value.Host);
+                TraceStartup("alternate",connectStarted);
+                await client.ConnectAsync(cancellationToken);
+            }
+            TraceStartup("authenticated",connectStarted);
+            if(fastStartup&&settings.Username=="root")
+            {
+                var ready=await BootstrapPersonalAsync(cancellationToken);MarkControlActivity();TraceStartup("bootstrap",connectStarted);return ready;
+            }
+            Log?.Invoke("SSH 认证成功，检查操作系统…");
+            string bootstrap;
+            const string inspectHost="import os,json,pathlib; print(json.dumps({'os':pathlib.Path('/etc/os-release').read_text(),'uid':os.geteuid()}))";
+            try{bootstrap=await ExecuteTextAsync("python3 -c "+Quote(inspectHost), cancellationToken);}
+            catch(InvalidOperationException){throw new UnsupportedOsException("无法安装环境：未能识别为 Ubuntu，请确认系统类型并检查连接；未写入部署文件。");}
+            using var hostInfo=JsonDocument.Parse(bootstrap);
+            string osRelease=hostInfo.RootElement.GetProperty("os").GetString()??"";
+            Log?.Invoke("操作系统信息已读取。");
+            if (!ParseOsRelease(osRelease).TryGetValue("ID", out var id) || id != "ubuntu")
+                throw new UnsupportedOsException("无法安装环境：本软件仅支持 Ubuntu。当前服务器未通过系统检查，未写入任何部署文件。");
+            if (hostInfo.RootElement.GetProperty("uid").GetInt32() != 0)
+            {
+                try{await ExecuteTextAsync("sudo -n true", cancellationToken);}
+                catch(InvalidOperationException){throw new InvalidOperationException("此账户没有免密 sudo 安装权限，请使用 root 或配置免密 sudo 后重新连接。");}
+                prefix = "sudo -n ";
+            }
+            remoteDirectory = (await ExecuteTextAsync("mktemp -d /tmp/safe-code.XXXXXXXX", cancellationToken)).Trim();
+            Log?.Invoke("准备远端部署模块…");
+            await UploadManagementModulesAsync(cancellationToken);
+            WriteKnownHost();
+            Log?.Invoke("部署模块已就绪，检查服务器环境…");
+            Server = await RequestAsync<ServerInfo>("inspect", null, cancellationToken);
+            if(probeEgress)
+            {
+                Log?.Invoke("检测服务器实际出口 IP…");
+                try{observedEgressIp=(await RequestAsync<EgressProbe>("egress_probe",null,cancellationToken)).Ip;Server.ObservedEgressIp=observedEgressIp;}catch when(!cancellationToken.IsCancellationRequested){Log?.Invoke("出口 IP 暂未确认，可在进阶设置中选择。");}
+            }
+            MarkControlActivity();
+            return Server;
+        }
+        catch { DisposeMountResource(client); client = null;if(trustRequired!=null)throw trustRequired;throw; }
+    }
+    public static Dictionary<string,string> ParseOsRelease(string input) => input.Split('\n').Where(x => x.Contains('=')).Select(x => x.Split('=', 2)).ToDictionary(x => x[0].Trim(), x => x[1].Trim().Trim('"'));
+
+    private static readonly Lazy<byte[]> ManagementPayload=new(()=>
+    {
+        var files=new Dictionary<string,string>();
+        foreach(var name in new[]{"agent.py","network.py","socks_egress.py","cli_management.py","desktop_install.py","claude_usage.py"})
+        {
+            string resource=name=="claude_usage.py"?"PokeCode.Core.PublicApi.":"PokeCode.Core.Remote.";
+            using var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(resource+name)??throw new FileNotFoundException("缺少部署模块。",name);
+            using var bytes=new MemoryStream();stream.CopyTo(bytes);files[name]=Convert.ToBase64String(bytes.ToArray());
+        }
+        using var output=new MemoryStream();
+        using(var gzip=new System.IO.Compression.GZipStream(output,System.IO.Compression.CompressionLevel.Fastest,true))JsonSerializer.Serialize(gzip,files);
+        return output.ToArray();
+    });
+    private Task UploadManagementModulesAsync(CancellationToken ct)=>UploadManagementModulesAsync(client!,remoteDirectory,ct);
+    private static async Task UploadManagementModulesAsync(SshClient target,string directory,CancellationToken ct)
+    {
+        // Reuse the authenticated SSH transport instead of a second SFTP handshake and per-file round trips.
+        const string bootstrap="""
+            import base64,gzip,io,json,os,re,sys
+            folder=sys.argv[1]
+            if not re.fullmatch(r'/tmp/safe-code\.[A-Za-z0-9]{8}',folder) or os.path.realpath(folder)!=folder: raise ValueError('Invalid module directory')
+            raw=sys.stdin.buffer.read(1048577)
+            if len(raw)>1048576: raise ValueError('Module transfer exceeds limit')
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream: data=stream.read(8388609)
+            if len(data)>8388608: raise ValueError('Module content exceeds limit')
+            files=json.loads(data)
+            if set(files)!={'agent.py','network.py','socks_egress.py','cli_management.py','desktop_install.py','claude_usage.py'}: raise ValueError('Invalid module list')
+            for name,value in files.items():
+                content=base64.b64decode(value,validate=True)
+                with os.fdopen(os.open(os.path.join(folder,name),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as target: target.write(content)
+            """;
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        using var command=target.CreateCommand("python3 -I -c "+Quote(bootstrap)+" "+Quote(directory));
+        command.CommandTimeout=TimeSpan.FromSeconds(30);
+        var execution=command.ExecuteAsync(deadline.Token);
+        try
+        {
+            using(var input=command.CreateInputStream())await input.WriteAsync(ManagementPayload.Value,deadline.Token);
+            await execution;
+            if(command.ExitStatus!=0)throw new IOException("管理模块准备失败："+(command.Error+command.Result).Trim());
+        }
+        finally
+        {
+            if(!execution.IsCompleted)deadline.Cancel();
+            try{await execution;}catch when(deadline.IsCancellationRequested){}
+        }
+    }
+
+    private static async Task UploadManagementModulesAsync(SftpClient sftp, string directory, CancellationToken ct)
+    {
+        foreach (var name in new[] { "agent.py", "network.py", "socks_egress.py", "cli_management.py", "desktop_install.py" })
+        {
+            using var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("PokeCode.Core.Remote." + name)
+                ?? throw new FileNotFoundException("缺少 Ubuntu 部署模块。", name);
+            string path = directory + "/" + name;
+            await sftp.UploadFileAsync(resource, path, ct);
+            sftp.ChangePermissions(path, 600);
+        }
+        using var usage = Assembly.GetExecutingAssembly().GetManifestResourceStream("PokeCode.Core.PublicApi.claude_usage.py")!;
+        await sftp.UploadFileAsync(usage, directory + "/claude_usage.py", ct);
+        sftp.ChangePermissions(directory + "/claude_usage.py", 600);
+    }
+
+    public Task<SocksEgressProbe> ProbeSocksEgressAsync(string proxyUrl, CancellationToken ct = default) =>
+        RequestAsync<SocksEgressProbe>("socks_probe", new { proxyUrl }, ct);
+
+    public async Task<ServerInfo> SetSocksEgressAsync(string? proxyUrl, CancellationToken ct = default)
+    {
+        var server = Server ?? throw new InvalidOperationException("尚未连接服务器。");
+        var status = proxyUrl == null
+            ? await RequestAsync<SocksEgressStatus>("socks_disable", null, ct)
+            : await RequestAsync<SocksEgressStatus>("socks_enable", new { proxyUrl }, ct);
+        server.SocksEgress = status;
+        observedEgressIp = status.ObservedIp ?? "";
+        if (!status.Enabled)
+        {
+            try { observedEgressIp = (await RequestAsync<EgressProbe>("egress_probe", null, ct)).Ip; }
+            catch (RemoteOperationException) { Log?.Invoke("出口 IP 暂未确认。"); }
+        }
+        server.ObservedEgressIp = observedEgressIp;
+        return server;
+    }
+    private bool VerifyOrConfirm(ConnectionSettings settings, string fingerprint, Func<HostKeyInfo,bool> confirm)
+    {
+        var store=new HostTrustStore(dataDirectory);var key=store.Describe(settings.Host,settings.Port,fingerprint);
+        if(store.Matches(key))return true;
+        if(!confirm(key))throw new HostTrustRequiredException(key);
+        store.Accept(key);return true;
+    }
+
+    private void WriteKnownHost()
+    {
+        string host = Port == 22 ? Host : $"[{Host}]:{Port}";
+        var lines = File.Exists(KnownHostsPath) ? File.ReadAllLines(KnownHostsPath).Where(x => !x.StartsWith(host + " ")).ToList() : [];
+        lines.Add(host + " " + hostKeyName + " " + Convert.ToBase64String(trustedKey!));
+        File.WriteAllLines(KnownHostsPath, lines);
+    }
+    private SftpClient MakeSftp(ConnectionSettings? settings = null)
+    {
+        settings ??= connection ?? throw new InvalidOperationException("尚未连接服务器。");
+        string endpoint=ReferenceEquals(settings,connection)&&client?.IsConnected==true?client.ConnectionInfo.Host:settings.Host;
+        var sftp = new SftpClient(endpoint, settings.Port, settings.Username, settings.Password);
+        PinHostKeyAlgorithms(sftp.ConnectionInfo);
+        sftp.HostKeyReceived += (_, e) => e.CanTrust = trustedKey != null && CryptographicOperations.FixedTimeEquals(trustedKey, e.HostKey);
+        return sftp;
+    }
+    public async Task<string> ExecuteTextAsync(string text, CancellationToken ct = default)
+    {
+        if (client == null) throw new InvalidOperationException("服务器未连接。");
+        using var command = client.CreateCommand(text); command.CommandTimeout = TimeSpan.FromMinutes(45);
+        await command.ExecuteAsync(ct);
+        if (command.ExitStatus != 0) throw new InvalidOperationException((command.Error + "\n" + command.Result).Trim());
+        return command.Result;
+    }
+    public async Task<JsonElement> ListDirectoriesAsync(string path,CancellationToken ct=default)
+    {
+        if(client?.IsConnected!=true)throw new InvalidOperationException("SSH 已断开，请重新连接。");
+        string options=Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{path},JsonDefaults.Options)));
+        using var command=client.CreateCommand(prefix+"python3 -B -u "+Quote(remoteDirectory+"/agent.py")+" --list-directories "+Quote(options));
+        command.CommandTimeout=TimeSpan.FromSeconds(10);
+        var executing=command.ExecuteAsync(ct);
+        var output=Task.Run(async()=>{using var reader=new StreamReader(command.OutputStream,Encoding.UTF8);string? result=null;while(await reader.ReadLineAsync(ct) is {} line){if(line.StartsWith("SC_RESULT:"))result=line[10..];else if(line.StartsWith("SC_ERROR:"))throw new InvalidOperationException(line[9..]);else DirectoryLog?.Invoke(line);}return result;},ct);
+        await executing;string? json=await output;
+        if(command.ExitStatus!=0||json==null)throw new InvalidOperationException("无法读取服务器目录，请重试。");
+        return JsonSerializer.Deserialize<JsonElement>(json,JsonDefaults.Options);
+    }
+    public Task<JsonElement> CreateDirectoryAsync(string path,string name,CancellationToken ct=default)=>RequestAsync<JsonElement>("create_directory",new{path,name},ct);
+
+    public async Task RequirePublicGatewayAsync(CancellationToken ct)
+    {
+        var status = await ReadPublicGatewayAsync(false, ct);
+        if (!status.TryGetProperty("enabled", out var enabled) || enabled.ValueKind != JsonValueKind.True)
+            throw new InvalidOperationException("请先在 PokeCode 的公网网关设置中点击「启用」。");
+    }
+
+    public async Task<T> RequestAsync<T>(string operation, object? options = null, CancellationToken ct = default)
+    {
+        Log?.Invoke("正在等待任务通道…");
+        await operations.WaitAsync(ct);
+        Log?.Invoke("正在建立服务器任务通道…");
+        string requestPath = remoteDirectory + "/request-" + Guid.NewGuid().ToString("N") + ".json";
+        try
+        {
+            if (client?.IsConnected != true) throw new InvalidOperationException("SSH 连接已断开，请重新连接。");
+            byte[] request=JsonSerializer.SerializeToUtf8Bytes(new {op=operation,options,background=IsLongOperation(operation)},JsonDefaults.Options);
+            const string runner="""
+                import os,runpy,sys
+                path,agent=sys.argv[1:]
+                created=False
+                try:
+                    with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as target:
+                        created=True
+                        target.write(sys.stdin.buffer.read())
+                    sys.path.insert(0,os.path.dirname(agent))
+                    sys.argv=[agent,path]
+                    runpy.run_path(agent,run_name='__main__')
+                finally:
+                    if created:
+                        try: os.unlink(path)
+                        except FileNotFoundError: pass
+                """;
+            Log?.Invoke("正在通过已连接的 SSH 通道启动远端操作…");
+            using var command = client.CreateCommand(prefix+"python3 -B -u -c "+Quote(runner)+" "+Quote(requestPath)+" "+Quote(remoteDirectory+"/agent.py"));
+            command.CommandTimeout = TimeSpan.FromMinutes(45);
+            using var requestCancellation=CancellationTokenSource.CreateLinkedTokenSource(ct);var token=requestCancellation.Token;
+            var execution = command.ExecuteAsync(token);
+            string? json = null; string? error = null;string? structuredError=null;string? remoteErrorCode=null;
+            var stdout = Task.Run(async () =>
+            {
+                using var reader = new StreamReader(command.OutputStream, Encoding.UTF8, false, 4096, true);
+                while (await reader.ReadLineAsync(token) is { } line)
+                {
+                    if (line.StartsWith("SC_RESULT:")) json = line[10..];
+                    else if (line.StartsWith("SC_ERROR_CODE:")) remoteErrorCode=line[14..];
+                    else if (line.StartsWith("SC_ERROR_JSON:")) structuredError=JsonSerializer.Deserialize<string>(line[14..]);
+                    else if (line.StartsWith("SC_ERROR:")) error = line[9..];
+                    else Log?.Invoke(line);
+                }
+            }, token);
+            var stderr = Task.Run(async () =>
+            {
+                using var reader = new StreamReader(command.ExtendedOutputStream, Encoding.UTF8, false, 4096, true);
+                while (await reader.ReadLineAsync(token) is { } line) { error = line; Log?.Invoke(line); }
+            }, token);
+            try
+            {
+                using(var input=command.CreateInputStream())await input.WriteAsync(request,token);
+                await execution;await Task.WhenAll(stdout,stderr);
+            }
+            catch
+            {
+                requestCancellation.Cancel();
+                try{await execution;}catch{}
+                try{await Task.WhenAll(stdout,stderr);}catch{}
+                throw;
+            }
+            if (command.ExitStatus != 0 || json == null) throw new RemoteOperationException(structuredError ?? error ?? "远端任务未返回结果，请检查连接与部署日志。",remoteErrorCode);
+            if(IsLongOperation(operation)&&typeof(T)!=typeof(RemoteJob))
+            {
+                var job=JsonSerializer.Deserialize<RemoteJob>(json,JsonDefaults.Options)??throw new InvalidDataException("缺少后台任务标识。");
+                Log?.Invoke("远端任务已启动，正在读取实际安装日志…");
+                json=await WatchJobJsonAsync(job.JobId,ct);
+            }
+            var value = JsonSerializer.Deserialize<T>(json, JsonDefaults.Options) ?? throw new InvalidDataException("服务器返回数据无效。");
+            if (value is ServerInfo server)
+            {
+                server.ObservedEgressIp=observedEgressIp;
+                Server = server;
+            }
+            MarkControlActivity();
+            return value;
+        }
+        finally
+        {
+            operations.Release();
+        }
+    }
+    private static bool IsLongOperation(string operation)=>operation is "account" or "localization" or "desktop" or "chrome" or "input" or "input_remove" or "claude" or "cloud" or "mount_install" or "safe_code_api_repair";
+
+    // Callers hold operations so a mount recovery cannot replace this connection concurrently.
+    private async Task RestoreManagementConnectionAsync(CancellationToken ct)
+    {
+        if (IsConnected) return;
+        DisposeMountResource(client);
+        client = null;
+        var alternative=connection!=null&&remoteDirectory.StartsWith("/run/safe-code-management/",StringComparison.Ordinal)
+            ?TrustedAlternative(connection):null;
+        var replacement = NewMountConnection();
+        try
+        {
+            try{await replacement.ConnectAsync(ct);}
+            catch(Exception ex)when(alternative!=null&&!mountTrustFailed&&!mountAuthenticationFailed&&
+                !ct.IsCancellationRequested&&alternative.Value.Fingerprint==Fingerprint&&IsRouteFailure(ex))
+            {
+                DisposeMountResource(replacement);
+                replacement=NewMountConnection(connection! with{Host=alternative.Value.Host});
+                await replacement.ConnectAsync(ct);
+            }
+            if(connection?.Username=="root"&&remoteDirectory.StartsWith("/run/safe-code-management/",StringComparison.Ordinal))
+            {
+                var prepared=await PreparePersonalAsync(replacement,ct);
+                remoteDirectory=prepared.Directory;
+                client=replacement;
+                MarkControlActivity();
+                RestorePersonalApiForwardIfConfigured();ResumePorts();
+                return;
+            }
+            using var check = replacement.CreateCommand("cat /etc/os-release");
+            check.CommandTimeout = TimeSpan.FromSeconds(10);
+            await check.ExecuteAsync(ct);
+            if (check.ExitStatus != 0 || !ParseOsRelease(check.Result).TryGetValue("ID", out var id) || id != "ubuntu")
+                throw new UnsupportedOsException("恢复目标不再是 Ubuntu，已停止恢复 SSH 连接。");
+            using var create = replacement.CreateCommand("mktemp -d /tmp/safe-code.XXXXXXXX");
+            create.CommandTimeout = TimeSpan.FromSeconds(10);
+            await create.ExecuteAsync(ct);
+            string directory = create.Result.Trim();
+            if (create.ExitStatus != 0 || !Regex.IsMatch(directory, "^/tmp/safe-code[.][A-Za-z0-9]{8}$"))
+                throw new IOException("无法恢复服务器任务通道。");
+            await UploadManagementModulesAsync(replacement, directory, ct);
+            remoteDirectory = directory;
+            client = replacement;
+            MarkControlActivity();
+            RestorePersonalApiForwardIfConfigured();ResumePorts();
+        }
+        catch
+        {
+            DisposeMountResource(replacement);
+            throw;
+        }
+    }
+
+    private static bool IsJobConnectionError(Exception error) => error is SocketException or SshOperationTimeoutException
+        || error is SshConnectionException { DisconnectReason: not DisconnectReason.HostKeyNotVerifiable };
+
+    private async Task<string> WatchJobJsonAsync(string jobId,CancellationToken ct)
+    {
+        if (!Regex.IsMatch(jobId,"^[a-f0-9]{32}$")) throw new ArgumentException("后台任务标识无效。");
+        long offset = 0;
+        long? disconnectedAt = null;
+        while (true)
+        {
+            string output;
+            try
+            {
+                if (!IsConnected) throw new SshConnectionException("服务器任务通道已断开。");
+                using var command = client!.CreateCommand(prefix+"python3 -B -u "+Quote(remoteDirectory+"/agent.py")+" --poll "+Quote(jobId)+" "+offset);
+                command.CommandTimeout = TimeSpan.FromSeconds(15);
+                await command.ExecuteAsync(ct);
+                if (command.ExitStatus != 0)
+                    throw new InvalidOperationException((command.Error + "\n" + command.Result).Trim());
+                output = command.Result;
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested && IsJobConnectionError(error))
+            {
+                if (disconnectedAt == null)
+                {
+                    disconnectedAt = Stopwatch.GetTimestamp();
+                    Log?.Invoke("SSH 暂时中断，正在重连并恢复原部署任务…");
+                }
+                TimeSpan remaining = TimeSpan.FromMinutes(5) - Stopwatch.GetElapsedTime(disconnectedAt.Value);
+                if (remaining <= TimeSpan.Zero)
+                    throw new TimeoutException("暂时无法读取部署结果。请重新连接查看服务器上的原任务。", error);
+                DisposeMountResource(client);
+                client = null;
+                using var reconnect = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                reconnect.CancelAfter(remaining);
+                try
+                {
+                    await RestoreManagementConnectionAsync(reconnect.Token);
+                }
+                catch (Exception retryError) when (!ct.IsCancellationRequested && IsJobConnectionError(retryError))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(3), ct);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new TimeoutException("暂时无法读取部署结果。请重新连接查看服务器上的原任务。", error);
+                }
+                continue;
+            }
+            string json = output.Split('\n').LastOrDefault(x=>x.StartsWith("SC_RESULT:"))?[10..]
+                ?? throw new InvalidDataException("后台任务未返回监控结果。");
+            var poll = JsonSerializer.Deserialize<JobPoll>(json,JsonDefaults.Options)
+                ?? throw new InvalidDataException("任务监控数据无效。");
+            if (disconnectedAt != null)
+            {
+                Log?.Invoke("SSH 已重连，正在读取原部署任务的进度和结果。");
+                disconnectedAt = null;
+            }
+            foreach (string line in poll.Lines) Log?.Invoke(line);
+            offset = poll.NextOffset;
+            if (poll.Error != null) throw new RemoteOperationException(poll.Error,poll.ErrorCode);
+            if (poll.Done && poll.Value is {} value) return value.GetRawText();
+            await Task.Delay(500,ct);
+        }
+    }
+    public async Task<ServerInfo> ResumeJobAsync(string jobId,CancellationToken ct=default)
+    {
+        await operations.WaitAsync(ct);
+        try{await WatchJobJsonAsync(jobId,ct);}finally{operations.Release();}
+        return await RequestAsync<ServerInfo>("inspect",null,ct);
+    }
+    public async Task<ServerInfo> DeployAsync(string id, LocaleSettings? locale, string username = "workspace", CancellationToken ct = default, string password = "", string hostname = "")
+    {
+        object options = id switch
+        {
+            "account" => new { username, password, hostname },
+            "localization" when locale != null => new { timezone = locale.Timezone, locale = locale.Locale },
+            "localization" => throw new InvalidOperationException("请先手动选择时区和系统语言。"),
+            _ => new { }
+        };
+        if (id != "account" && Server?.Statuses.GetValueOrDefault("account") != true) throw new InvalidOperationException("请先创建工作用户。");
+        return await RequestAsync<ServerInfo>(id, options, ct);
+    }
+    public (string Path, string PublicKey) CreateWorkspaceKey()
+    {
+        string directory = Path.Combine(dataDirectory, "keys"); Directory.CreateDirectory(directory);
+        string name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Host + ":" + Port)))[..16].ToLowerInvariant();
+        KeyPath = Path.Combine(directory, name + ".pem");
+        if (!File.Exists(KeyPath))
+        {
+            using var rsa = RSA.Create(3072); File.WriteAllText(KeyPath, rsa.ExportRSAPrivateKeyPem());
+            var parameters = rsa.ExportParameters(false);
+            using var stream = new MemoryStream();
+            void Put(byte[] bytes) { stream.Write(BitConverter.GetBytes(System.Net.IPAddress.HostToNetworkOrder(bytes.Length))); stream.Write(bytes); }
+            static byte[] Positive(byte[] bytes) => (bytes[0] & 128) != 0 ? [0, ..bytes] : bytes;
+            Put(Encoding.ASCII.GetBytes("ssh-rsa")); Put(Positive(parameters.Exponent!)); Put(Positive(parameters.Modulus!));
+            File.WriteAllText(KeyPath + ".pub", "ssh-rsa " + Convert.ToBase64String(stream.ToArray()) + " safe-code-" + name);
+        }
+        ProtectKeyFile(KeyPath);
+        return (KeyPath, File.ReadAllText(KeyPath + ".pub"));
+    }
+    private static void ProtectKeyFile(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var start = new ProcessStartInfo("icacls.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+            foreach (string arg in new[] { path, "/inheritance:r", "/grant:r", Environment.UserDomainName + "\\" + Environment.UserName + ":F" }) start.ArgumentList.Add(arg);
+            using var process = Process.Start(start)!; process.WaitForExit();
+            if (process.ExitCode != 0) throw new IOException("无法保护本地 SSH 私钥访问权限。");
+        }
+        else File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+    public async Task<uint> ForwardAsync(uint destinationPort, CancellationToken ct = default, string localHost = "127.0.0.1")
+    {
+        if (client?.IsConnected != true) throw new InvalidOperationException("SSH 已断开。");
+        await Task.Yield();
+        if(!System.Net.IPAddress.TryParse(localHost,out var localAddress)||!System.Net.IPAddress.IsLoopback(localAddress))throw new ArgumentException("本地转发必须限定为回环地址。");
+        var forward = new ForwardedPortLocal(localHost, 0, "127.0.0.1", destinationPort);
+        client.AddForwardedPort(forward); forward.Start(); AddTunnel(forward); return forward.BoundPort;
+    }
+    public async Task<NetworkStats> MeasureNetworkAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        long? latency=null;
+        try{using var ping=new Ping();var reply=await ping.SendPingAsync(Host,1500);if(reply.Status==IPStatus.Success)latency=reply.RoundtripTime;}catch{}
+        networkSamples.Enqueue(latency.HasValue);while(networkSamples.Count>20)networkSamples.Dequeue();
+        return new(latency,Math.Round(100.0*networkSamples.Count(ok=>!ok)/networkSamples.Count,1),networkSamples.Count);
+    }
+    private readonly Queue<bool> networkSamples=new();
+
+    public static string Quote(string value) => "'" + value.Replace("'", "'\"'\"'") + "'";
+    public void Dispose()
+    {
+        if(Interlocked.Exchange(ref disposed,1)!=0)return;
+        // Finish an endpoint operation already inside its gate before releasing SSH.
+        lock(personalApiGate){}
+        lock (desktopForwardGate)
+        {
+            desktopForwardClosed = true;
+            CloseDesktopForward();
+        }
+        hostLifetime?.Cancel();CloseHostTunnel();hostLifetime?.Dispose();hostLifetime=null;
+        ClearTunnels(closing:true);
+        mountLifetime.Cancel();DisposeMountResource(fileForward);DisposeMountResource(mountTransport);DisposeMountResource(fileServer);
+        if (client?.IsConnected == true && remoteDirectory.StartsWith("/tmp/safe-code."))
+        { try { using var command = client.CreateCommand("rm -rf -- " + Quote(remoteDirectory)); command.CommandTimeout=TimeSpan.FromMilliseconds(900);command.Execute(); } catch { } }
+        DisposeMountResource(client); client = null;
+        connection = null;
+    }
+}

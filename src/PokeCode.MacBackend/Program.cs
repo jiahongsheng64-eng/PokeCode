@@ -1,0 +1,348 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text.Json;
+using PokeCode.Core;
+using PokeCode.Desktop;
+
+if(!OperatingSystem.IsMacOS())throw new PlatformNotSupportedException("仅支持 macOS。");
+if(args.Contains("--self-test")){await MacSelfTest.RunAsync();return;}
+if(args.Length!=2||args[0]!="--data-directory")throw new ArgumentException("请从 PokeCode.app 启动。");
+var directory=Path.GetFullPath(args[1]);Directory.CreateDirectory(directory);
+File.SetUnixFileMode(directory,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
+LocalSecrets.DirectoryOverride=directory;
+bool offline=false;string? boot=await Console.In.ReadLineAsync();using(var document=JsonDocument.Parse(boot??"{}")){if(document.RootElement.TryGetProperty("key",out var key))LocalSecrets.Initialize(Convert.FromBase64String(key.GetString()!));offline=document.RootElement.TryGetProperty("offline",out var flag)&&flag.ValueKind==JsonValueKind.True;}
+using var backend=new MacBackend(directory,offline);await backend.RunAsync();
+
+internal sealed class MacBackend : IDisposable
+{
+    private static readonly JsonSerializerOptions Json=new(JsonDefaults.Options){WriteIndented=false};
+    private readonly string directory;
+    private readonly bool offline;
+    private readonly ClientServices services;
+    private readonly object consentGate=new();
+    private readonly ClientPreferences preferences;
+    private readonly MacClients clients;
+    private readonly RdpResizePreferences desktopDisplay;
+    private readonly SemaphoreSlim writer=new(1),mutation=new(1);
+    private readonly CancellationTokenSource lifetime=new();
+    private readonly ConcurrentDictionary<string,DiagnosticTrace> traces=new();
+    private readonly ConcurrentDictionary<int,Task> tasks=new();
+    private SshSession? session;
+    private DesktopKeyAccess? keyAccess;
+    private MacHostControl? hostControl;
+    private CancellationTokenSource? connecting,browsing;
+    private sealed record GatewayContext(SshSession Session, string Token);
+    private GatewayContext? gatewayContext;
+    private sealed record GatewayObservation(SshSession Session,int Generation,bool Enabled,string Outcome);
+    private GatewayObservation? gatewayObservation;
+    private (string Token,HostKeyInfo Key)? challenge;
+    private int connectionPending,activeMutations,serial;
+    private string step="";
+    public MacBackend(string directory,bool offline){this.directory=directory;this.offline=offline;services=new(directory,endpointEnabled:!offline);preferences=new(directory);clients=new(directory);desktopDisplay=new(directory);hostControl=new(directory);}
+    public async Task RunAsync()
+    {
+        var statusUpdates=PublishStatusAsync();
+        await EmitAsync(new{type="ready"});
+        while(await Console.In.ReadLineAsync() is {} line)
+        {
+            if(line.Length>1048576)continue;int key=Interlocked.Increment(ref serial);
+            var task=Task.Run(()=>RespondAsync(line));tasks[key]=task;_=task.ContinueWith(completed=>tasks.TryRemove(key,out _));
+        }
+        // Native app normally calls app.shutdown first. Pipe loss stops all loopback tunnels immediately.
+        lifetime.Cancel();session?.Dispose();await Task.WhenAll(tasks.Values.Append(statusUpdates));
+    }
+    private async Task RespondAsync(string line)
+    {
+        string id="",operation="";DiagnosticTrace? trace=null;Exception? failure=null;bool gate=false;
+        try
+        {
+            using var doc=JsonDocument.Parse(line);var root=doc.RootElement;id=root.GetProperty("id").GetString()??"";operation=root.GetProperty("op").GetString()??"";var args=root.GetProperty("args");
+            bool modifies=operation is "deploy" or "job.resume" or "mount.apply" or "mount.install" or "cloud.install" or "cloud.expose" or "ip.apply" or "desktop" or "desktop.resolution.save" or "host.enable" or "host.disable" or "app.shutdown" or "connection.reauthenticate"
+                or "desktopKey.enable" or "desktopKey.disable" or "desktopKey.refreshModels" or "desktopKey.authorizeDevice" or "desktopKey.cancelDevice" or "pokeCodeApi.enablePublic" or "pokeCodeApi.install" or "pokeCodeApi.repair"
+                or "socks.probe" or "socks.enable" or "socks.disable";
+            if(modifies){if(!await mutation.WaitAsync(0))throw new InvalidOperationException("已有任务正在执行，请等待完成。");gate=true;Interlocked.Increment(ref activeMutations);}
+            var diagnosticOperation=offline||operation=="mount.reconnect"&&session?.HasMounts!=true?null:DiagnosticTrace.OperationFor(operation,args);
+            if(diagnosticOperation!=null)trace=services.BeginDiagnostic(diagnosticOperation,DiagnosticTrace.IsBackgroundOperation(diagnosticOperation,args));
+            if(trace!=null)traces[trace.Operation]=trace;
+            object? result=await HandleAsync(operation,args,error=>failure=error);await EmitAsync(new{id,result,error=(string?)null});
+        }
+        catch(Exception error){failure=error;string? issue=trace==null?null:services.RecordFailure(trace,error);await EmitAsync(new{id,result=(object?)null,error=ConnectionErrors.DescribeOperation(error)+(issue==null?"":"\n问题编号："+issue)});}
+        finally
+        {
+            if(gate){step="";Interlocked.Decrement(ref activeMutations);mutation.Release();}
+            if(trace!=null){traces.TryRemove(new KeyValuePair<string,DiagnosticTrace>(trace.Operation,trace));if(operation!="connect"||challenge==null||failure!=null)_=services.SendDiagnosticAsync(trace,failure,lifetime.Token);}
+        }
+    }
+    private async Task<JsonElement> ReadGatewayStatusAsync(SshSession target,CancellationToken ct)
+    {
+        var previous=Volatile.Read(ref gatewayObservation);
+        bool recovering=previous is {Enabled:true,Outcome:not "none"} saved&&ReferenceEquals(saved.Session,target);
+        var trace=services.BeginDiagnostic(recovering?"gateway_reconnect":"gateway_status",true);
+        bool enabled=false;
+        Exception? failure=null;
+        try
+        {
+            var status=await target.ReadPublicGatewayAsync(true,ct);
+            enabled=status.TryGetProperty("enabled",out var field)&&field.ValueKind==JsonValueKind.True;
+            return status;
+        }
+        catch(Exception error){failure=error;throw;}
+        finally
+        {
+            if(trace!=null&&ReferenceEquals(session,target))
+            {
+                bool knownEnabled=failure!=null&&previous is {Enabled:true} prior&&ReferenceEquals(prior.Session,target);
+                var next=new GatewayObservation(target,trace.Generation,enabled||knownEnabled,DiagnosticTrace.ErrorKind(failure));
+                if(Interlocked.Exchange(ref gatewayObservation,next)!=next)_=services.SendDiagnosticAsync(trace,failure,ct);
+            }
+        }
+    }
+
+    private async Task<object?> HandleAsync(string op,JsonElement args,Action<Exception>? observeFailure=null)
+    {
+        string Read(string key,string fallback="")=>args.TryGetProperty(key,out var value)?value.GetString()??fallback:fallback;
+        bool Flag(string key)=>args.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.True;
+        var ct=lifetime.Token;
+        if(offline){
+            if(op=="login.load")return null;
+            if(op is not ("app.state" or "app.shutdown" or "preview.begin" or "services.preferences" or "login.load" or "mount.status" or "host.status" or "bridge.status" or "folder.cancel"))throw new InvalidOperationException("隔离预览不允许连接服务器或执行网络操作。");
+        }
+        switch(op)
+        {
+            case "app.state":return new{busy=activeMutations>0,guarding=session?.HasMounts==true||hostControl?.Enabled==true||keyAccess?.Running==true};
+            case "app.shutdown":
+                if(connectionPending!=0)throw new InvalidOperationException("正在连接，请先取消连接后退出。");
+                if(keyAccess!=null)await keyAccess.StopAsync();
+                if(hostControl?.Enabled==true)await hostControl.SuspendAsync(ct);
+                if(session?.HasMounts==true)await session.UnmountAsync(ct);
+                return true;
+            case "mount.reconnect":
+                if(session is {HasMounts:true} mountSession)
+                {
+                    await mountSession.RecoverMountsAsync(ct);
+                    var mountStatus=mountSession.GetMountStatus();
+                    if(mountStatus.State is "reconnecting" or "attention")observeFailure?.Invoke(mountStatus.AuthenticationRequired
+                        ? new Renci.SshNet.Common.SshAuthenticationException("Mount authentication required.") : new IOException());
+                }
+                return true;
+            case "bridge.status":return new{running=false,connected=false,cleanupPending=false,port=18797,model="sonnet",writable=false,message="当前附件仅提供 Windows 适配器，macOS 暂不可用",startedAt=(string?)null,stoppedAt=(string?)null,usage=new{available=false,input=0L,output=0L,cacheRead=0L,cacheWrite=0L,total=0L,note="macOS 暂无可用的 Codex 接入用量来源"},usageSource=""};
+            case "bridge.start":case "bridge.copy-key":case "bridge.copy-config":throw new InvalidOperationException("尚未取得经过验证的 macOS 适配器，不能运行 Windows EXE。此模块保持关闭。");
+            case "bridge.stop":return new{running=false,connected=false,cleanupPending=false,message="未启动"};
+            case "secrets.initialize":
+                LocalSecrets.Initialize(Convert.FromBase64String(Read("key")));return true;
+            case "pokeCodeApi.publicStatus":
+                return await ReadGatewayStatusAsync(RequireGatewaySession(),ct);
+            case "pokeCodeApi.install":
+                if (!Flag("accepted")) throw new InvalidOperationException("请先确认安装 PokeCode API 服务。");
+                return await RequireGatewaySession().InstallPublicGatewayAsync(ct,
+                    args.TryGetProperty("cloudcli",out var cloudcliInstall)?cloudcliInstall:null);
+            case "pokeCodeApi.repair":
+                if (!Flag("accepted")) throw new InvalidOperationException("请先确认故障修复范围。");
+                step="gateway_repair";
+                return await RequireGatewaySession().RepairPublicGatewayAsync(Flag("reinstallCloudCLI"),ct);
+            case "pokeCodeApi.enablePublic":
+                if (!Flag("accepted")) throw new InvalidOperationException("请先点击公网网关的「启用」。");
+                return await RequireGatewaySession().EnablePublicGatewayAsync(ct);
+            case "pokeCodeApi.context":
+                var currentGatewaySession = RequireGatewaySession();
+                await currentGatewaySession.RequirePublicGatewayAsync(ct);
+                if (!ReferenceEquals(currentGatewaySession, RequireGatewaySession()))
+                    throw new InvalidOperationException("SSH 会话已变更，请重新打开网关管理。");
+                var context = new GatewayContext(currentGatewaySession, Guid.NewGuid().ToString("N"));
+                gatewayContext = context;
+                return context.Token;
+            case "pokeCodeApi.manage":
+                var gatewaySession = RequireGatewaySession();
+                var bound = gatewayContext;
+                if (bound == null || !ReferenceEquals(gatewaySession, bound.Session) || Read("context") != bound.Token)
+                    throw new InvalidOperationException("SSH 会话已变更，请重新打开网关管理。");
+                var request=args.Deserialize<Dictionary<string,JsonElement>>()!;
+                request.Remove("context"); // The verified window token is local to the Mac backend.
+                return await gatewaySession.ManagePublicGatewayAsync(request,ct);
+            case "codex.open":return await MacClients.OpenLocalClientAsync("Codex",ct);
+            case "claudeDesktop.prepare":return await KeyAccess().PrepareLaunchAsync(ct);
+            case "host.status":return hostControl?.Status??new(false,"disabled","","","未启用；需先开启 macOS 系统远程登录");
+            case "host.enable":
+                if(!Flag("riskAccepted"))throw new InvalidOperationException("请先阅读并确认本机远程控制权限说明。");
+                hostControl??=new(directory);return await hostControl.EnableAsync(RequireSession(),Read("alias","mac"),ct);
+            case "host.disable":
+                if(connectionPending!=0)throw new InvalidOperationException("请等待当前服务器连接完成。");
+                if(keyAccess?.ReusesHostControl==true)
+                {
+                    await keyAccess.StopAsync();
+                }
+                return hostControl==null?new HostControlStatus(false,"disabled","","","未启用"):await hostControl.DisableAsync(ct);
+            case "preview.begin":
+                if(activeMutations>0||connectionPending!=0||session?.HasMounts==true||hostControl?.Enabled==true)throw new InvalidOperationException("请先结束当前操作并安全卸载目录。");
+                session?.Dispose();session=null;challenge=null;return true;
+            case "services.preferences":
+                lock(consentGate)return services.Preferences();
+            case "diagnostics.native-failure":
+                var nativeOperation=Read("operation");
+                if(nativeOperation is not ("login_restore" or "account_customization" or "desktop_key_enable" or "desktop_key_disable" or "desktop_key_restore" or "desktop_launch"))return null;
+                var nativeTrace=services.BeginDiagnostic(nativeOperation,false);
+                if(nativeTrace==null)return null;
+                Exception nativeFailure=Flag("cancelled")?new OperationCanceledException():nativeOperation=="desktop_launch"?new InvalidOperationException():new UnauthorizedAccessException();
+                string? nativeIssue=services.RecordFailure(nativeTrace,nativeFailure);
+                _=services.SendDiagnosticAsync(nativeTrace,nativeFailure,ct);
+                return nativeIssue;
+            case "feedback.send":await services.SendFeedbackAsync(Read("message"),ct);return true;
+            case "gateways.resume-settings":
+                var remembered = LocalSecrets.IsUnlocked ? LocalSecrets.Load() : null;
+                bool resumeHost=remembered!=null&&File.Exists(Path.Combine(directory,"desktop-key.state"))
+                    &&hostControl?.CanResume(remembered)==true;
+                return remembered!=null&&(resumeHost||SshSession.CanResumePublicGateway(directory,remembered))?remembered:null;
+            case "login.load":case "login.restoreSaved":return LocalSecrets.IsUnlocked?LocalSecrets.Load():null;
+            case "connection.info":return session==null?null:new{host=session.Host,port=session.Port,username=session.LoginUsername};
+            case "connection.reauthenticate":
+                if(connectionPending!=0)throw new InvalidOperationException("请等待当前连接完成。");
+                var recovering=session??throw new InvalidOperationException("请先登录服务器。");
+                using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(90));
+                    try{await recovering.ReauthenticateAsync(Read("password"),timeout.Token);}catch(Exception error){throw new InvalidOperationException(ConnectionErrors.Describe(error),error);}
+                    try{if(LocalSecrets.IsUnlocked)LocalSecrets.Save(new(recovering.Host,recovering.LoginUsername,Read("password"),recovering.Port));}catch{Log("connection","新密码已验证，但登录记忆未能保存，下次请重新填写。");}
+                }
+                return new{ready=true,mount=recovering.GetMountStatus()};
+            case "connection.cancel":connecting?.Cancel();challenge=null;return true;
+            case "host.trust":
+                if(challenge is not {} current||current.Token!=Read("token"))throw new InvalidOperationException("服务器身份确认已失效。");
+                new HostTrustStore(directory).Accept(current.Key);challenge=null;return true;
+            case "connect":
+                if(activeMutations>0||session?.HasMounts==true||hostControl?.Enabled==true)throw new InvalidOperationException("请先完成任务、停用本机控制，并安全卸载目录，再更换连接。");
+                if(Interlocked.CompareExchange(ref connectionPending,1,0)!=0)throw new InvalidOperationException("正在连接，请稍候。");
+                try
+                {
+                    connecting?.Dispose();connecting=CancellationTokenSource.CreateLinkedTokenSource(ct);connecting.CancelAfter(TimeSpan.FromSeconds(90));
+                    session?.Dispose();session=new(directory);session.Log+=line=>Log(step,line);session.DirectoryLog+=line=>Log("folder",line);
+                    var settings=new ConnectionSettings(Read("host"),Read("username"),Read("password"),args.TryGetProperty("port",out var port)?port.GetInt32():22);
+                    var server=await session.ConnectAsync(settings,_=>false,connecting.Token);challenge=null;
+                    var warnings=new List<string>();
+                    if (!LocalSecrets.IsUnlocked)
+                        warnings.Add("本机钥匙串尚未授权，无法保存本次登录信息。");
+                    else
+                    {
+                        try{LocalSecrets.Save(settings);}
+                        catch(Exception error) when(error is IOException or UnauthorizedAccessException or CryptographicException)
+                        {
+                            warnings.Add("连接已成功，但无法保存本机登录信息。");
+                        }
+                    }
+                    bool keyConfigured=File.Exists(Path.Combine(directory,"desktop-key.state"));
+                    if(keyConfigured&&hostControl?.CanResume(settings)==true)
+                    {
+                        using var hostRestore=CancellationTokenSource.CreateLinkedTokenSource(connecting.Token);
+                        hostRestore.CancelAfter(TimeSpan.FromSeconds(40));
+                        try
+                        {
+                            if(await hostControl.ResumeAsync(session,hostRestore.Token) is {} hostWarning)warnings.Add(hostWarning);
+                        }
+                        catch(OperationCanceledException)when(!connecting.IsCancellationRequested)
+                        {warnings.Add("本机远程控制恢复超时，可在设置中重试。");}
+                    }
+                    connecting.Token.ThrowIfCancellationRequested();
+                    return new{ready=true,server,gatewayWarnings=warnings};
+                }
+                catch(HostTrustRequiredException error){challenge=(Guid.NewGuid().ToString("N"),error.Key);return new{requiresTrust=true,token=challenge.Value.Token,key=error.Key};}
+                catch(Exception error){
+                    challenge=null;
+                    if(Flag("automatic") && ConnectionErrors.CanRetry(error)){
+                        observeFailure?.Invoke(error);
+                        return new{retryable=true,message=ConnectionErrors.Describe(error)};
+                    }
+                    throw new InvalidOperationException(ConnectionErrors.Describe(error),error);
+                }
+                finally{Interlocked.Exchange(ref connectionPending,0);}
+            case "inspect":return await RequireSession().RequestAsync<ServerInfo>("inspect",null,ct);
+            case "ip.info":return await IpIntelligenceService.QueryAsync(Read("ip"),ct);
+            case "metrics":return await RequireSession().MeasureNetworkAsync(ct);
+            case "resources":return await RequireSession().ReadResourceStatsAsync(ct);
+            case "environment.assess":return await RequireSession().AssessEnvironmentAsync(ct);
+            case "job.resume":step=Read("operation");return await RequireSession().ResumeJobAsync(Read("jobId"),ct);
+            case "deploy":
+                step=Read("step");
+                if(step=="account"&&hostControl?.Enabled==true)throw new InvalidOperationException("请先停用本机控制，再修改工作账户。");
+                var deploymentTarget=RequireSession();
+                var locale=step=="input_remove"?null:preferences.RequireDeploymentChoices(deploymentTarget);
+                var draft=step=="account"?preferences.ReadDraft(deploymentTarget)??throw new InvalidOperationException("请先保存工作账户设置。"):null;
+                var result=await deploymentTarget.DeployAsync(step,locale,draft?.Username??"workspace",ct,draft?.Password??"",draft?.Hostname??"");
+                if(step=="account"&&result.Statuses.GetValueOrDefault("account"))preferences.ClearDraft(deploymentTarget);
+                return result;
+            case "folder.cancel":try{browsing?.Cancel();}catch(ObjectDisposedException){}return true;
+            case "folder.create":return await RequireSession().CreateDirectoryAsync(Read("path"),Read("name"),ct);
+            case "folder.list":
+                try{browsing?.Cancel();}catch(ObjectDisposedException){}var browse=CancellationTokenSource.CreateLinkedTokenSource(ct);browsing=browse;
+                using(browse){browse.CancelAfter(TimeSpan.FromSeconds(12));try{return await RequireSession().ListDirectoriesAsync(Read("path"),browse.Token);}catch(OperationCanceledException){throw new TimeoutException("读取目录超时，请检查网络后重试。");}}
+            case "account.draft.get":return preferences.ReadDraft(RequireSession());
+            case "account.change.status":return new{requiresConfirmation=preferences.RequiresAccountConfirmation(RequireSession())};
+            case "account.draft.save":preferences.SaveDraft(RequireSession(),new(Read("username"),Read("hostname"),Read("password")));return true;
+            case "deployment.settings.get":return preferences.ReadDeploymentChoices(RequireSession());
+            case "deployment.locale.save":return preferences.SaveDeploymentLocale(RequireSession(),Read("region"));
+            case "account":return await RequireSession().RequestAsync<AccountInfo>("account_info",null,ct);
+            case "desktop.resolution.get":
+                var resolution=preferences.ReadResolution();
+                return new{resolution.Width,resolution.Height,displayMode=desktopDisplay.Read().ToString(),fullscreen=desktopDisplay.ReadFullscreen()};
+            case "desktop.resolution.save":
+                var mode=Read("displayMode",desktopDisplay.Read().ToString()) switch {
+                    "Original"=>RdpResizeMode.Original,"Scale"=>RdpResizeMode.Scale,"Dynamic"=>RdpResizeMode.Dynamic,
+                    _=>throw new ArgumentException("请选择支持的远程桌面显示模式。")
+                };
+                preferences.SaveResolution(new(args.GetProperty("width").GetInt32(),args.GetProperty("height").GetInt32()));
+                desktopDisplay.Save(mode);
+                if(args.TryGetProperty("fullscreen",out _)) desktopDisplay.SaveFullscreen(Flag("fullscreen"));
+                return new{windows=0,dynamicUpdated=0,deferred=1};
+            case "desktop":
+                var path=await clients.DesktopAsync(RequireSession(),preferences.ReadResolution(),desktopDisplay,ct);
+                if(path!=null)await EmitAsync(new{type="openFile",path});
+                return true;
+            case "cloud.install":step="cloud";return await RequireSession().RequestAsync<ServerInfo>("cloud",null,ct);
+            case "cloud.open":
+                if(RequireSession().Server?.CloudReady!=true)throw new InvalidOperationException("请先安装 CloudCLI。");
+                if(activeMutations>0)throw new InvalidOperationException("请等待当前部署完成。");
+                await RequireSession().RequestAsync<ServerInfo>("cloud_setup",null,ct);uint cloudPort=await RequireSession().ForwardAsync(3001,ct);
+                await EmitAsync(new{type="openUrl",url="http://127.0.0.1:"+cloudPort});return true;
+            case "cloud.expose":step="cloud_public";return await RequireSession().RequestAsync<JsonElement>("cloud_public",new{host=RequireSession().Host},ct);
+            case "mount.settings":return RequireSession().ReadMountMappings();
+            case "mount.install":step="mount_install";return await RequireSession().RequestAsync<ServerInfo>("mount_install",null,ct);
+            case "mount.status":return session?.GetMountStatus()??new(0,"idle","未挂载目录",0,0,0,0,0);
+            case "mount.apply":step="mount_apply";return await RequireSession().ApplyMountsAsync(JsonSerializer.Deserialize<List<MountMapping>>(args.GetProperty("mappings"),JsonDefaults.Options)??[],ct);
+            case "ip.apply":
+                step="ip_policy";var changed=await RequireSession().ApplyIpPolicyAsync(JsonSerializer.Deserialize<IpPolicySettings>(args,JsonDefaults.Options)??throw new ArgumentException("缺少设置。"),ct);
+                try{if(LocalSecrets.IsUnlocked&&LocalSecrets.Load() is {} saved)LocalSecrets.Save(saved with{Host=RequireSession().Host,Port=RequireSession().Port});}
+                catch{Log("connection","服务器设置已应用，但本机保存的登录信息未能更新。");}
+                return changed;
+            case "socks.probe":
+                return await RequireSession().ProbeSocksEgressAsync(Read("proxyUrl"),ct);
+            case "socks.status":
+                return await RequireSession().RequestAsync<SocksEgressStatus>("socks_status",null,ct);
+            case "socks.enable":
+                if(!Flag("accepted"))throw new InvalidOperationException("请先确认整机代理的影响。");
+                return await RequireSession().SetSocksEgressAsync(Read("proxyUrl"),ct);
+            case "socks.disable":
+                return await RequireSession().SetSocksEgressAsync(null,ct);
+            default:throw new InvalidOperationException("不支持的客户端操作："+op);
+        }
+    }
+    private SshSession RequireGatewaySession() => connectionPending == 0 && session?.Server != null
+        ? session : throw new InvalidOperationException("请先连接服务器。");
+    private SshSession RequireSession()=>connectionPending==0&&session?.IsConnected==true&&session.Server!=null?session:throw new InvalidOperationException("SSH 已断开，请重新连接。");
+    private DesktopKeyAccess KeyAccess()=>keyAccess??=new DesktopKeyAccess(directory,LocalSecrets.Protect,LocalSecrets.Unprotect,
+        diagnostics:services);
+    private void Log(string operation,string line)
+    {
+        string diagnostic=operation=="folder"?"directory_list":string.IsNullOrEmpty(operation)?"connection":operation;
+        if(traces.TryGetValue(diagnostic,out var trace)||
+            (diagnostic=="connection"&&traces.TryGetValue("gateway_reconnect",out trace)))trace.Observe(line);
+        _=EmitAsync(new{type="logs",lines=new[]{new{step=operation,line}}});
+    }
+    private async Task PublishStatusAsync()
+    {
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(1));try{while(await timer.WaitForNextTickAsync(lifetime.Token))await EmitAsync(new{type="status",busy=activeMutations>0||connectionPending!=0,mount=session?.GetMountStatus()??new(0,"idle","未挂载目录",0,0,0,0,0),host=hostControl?.Status,desktopKeyRunning=keyAccess?.Running==true,connection=keyAccess?.ConnectionStatus,apiMode=preferences.PrefersApiAccess,startedAt=keyAccess?.StartedAt});}catch(OperationCanceledException){}
+    }
+    private async Task EmitAsync(object value){await writer.WaitAsync();try{await Console.Out.WriteLineAsync(JsonSerializer.Serialize(value,Json));await Console.Out.FlushAsync();}finally{writer.Release();}}
+    public void Dispose()
+    {
+        keyAccess?.Dispose();
+        lifetime.Cancel();hostControl?.Dispose();session?.Dispose();services.Dispose();lifetime.Dispose();
+    }
+}

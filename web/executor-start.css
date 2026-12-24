@@ -1,0 +1,115 @@
+:root{
+  color-scheme:light;
+  --start-bg:#f3f1ee;
+  --start-card:rgba(252,251,249,.88);
+  --start-text:#2b2926;
+  --start-muted:#79736c;
+  --start-line:rgba(83,69,54,.14);
+  --start-hover:rgba(255,255,255,.94);
+  --start-shadow:rgba(56,40,24,.09);
+  --start-focus:#9a8268;
+  --start-ease:cubic-bezier(.2,.75,.2,1);
+}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%}
+body{margin:0;min-height:100vh;background:var(--start-bg);color:var(--start-text);font:13px/1.5 "Segoe UI","Noto Sans SC",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+body.dark{
+  color-scheme:dark;
+  --start-bg:#0e0f11;
+  --start-card:rgba(25,25,27,.9);
+  --start-text:#ecebe8;
+  --start-muted:#99958f;
+  --start-line:rgba(255,255,255,.075);
+  --start-hover:rgba(30,30,32,.94);
+  --start-shadow:rgba(0,0,0,.42);
+  --start-focus:#b49a80;
+}
+.start-atmosphere{position:fixed;inset:-40px;z-index:0;overflow:hidden;pointer-events:none;transform:translate3d(0,0,0);will-change:transform;animation:start-fade 400ms ease backwards}
+.start-atmosphere span{position:absolute;width:min(720px,72vw);aspect-ratio:1;border-radius:50%;will-change:transform;pointer-events:none}
+.start-ambient-claude{left:-15%;top:-32%;background:radial-gradient(circle,rgba(217,119,87,.14) 0,rgba(217,119,87,.055) 37%,transparent 69%);animation:start-drift-claude 17s ease-in-out infinite alternate}
+.start-ambient-antigravity{right:-17%;bottom:-42%;background:radial-gradient(circle,rgba(104,126,205,.14) 0,rgba(145,102,181,.05) 40%,transparent 70%);animation:start-drift-antigravity 19s ease-in-out infinite alternate}
+.dark .start-ambient-claude{background:radial-gradient(circle,rgba(217,119,87,.18) 0,rgba(217,119,87,.06) 38%,transparent 70%)}
+.dark .start-ambient-antigravity{background:radial-gradient(circle,rgba(100,135,220,.17) 0,rgba(153,105,190,.065) 40%,transparent 70%)}
+.start-particles{position:fixed;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}
+.start-caption{position:relative;z-index:3;height:36px;flex:none;display:flex;align-items:center;justify-content:space-between;padding-left:18px;user-select:none;font-size:12px;color:var(--start-muted)}
+.start-caption>span{display:inline-flex;align-items:center;gap:8px;letter-spacing:.01em}
+.start-caption>span::before{content:"";width:5px;height:5px;border-radius:50%;background:#a89d90;box-shadow:0 0 10px rgba(168,157,144,.22)}
+.start-caption nav{display:flex;align-items:center;height:100%}
+.start-caption button{display:grid;place-items:center;height:32px;width:38px;border:0;border-radius:6px;background:none;color:inherit;font:16px "Segoe UI",sans-serif;cursor:pointer;transition:background-color 140ms ease,color 140ms ease}
+.start-caption button:hover{background:var(--start-line);color:var(--start-text)}
+.start-caption [data-window=close]:hover{background:#c54444;color:#fff}
+.start-caption svg{height:15px;width:15px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round}
+main{position:relative;z-index:2;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:24px 32px 62px}
+.start-heading{text-align:center;animation:start-heading-arrive 320ms var(--start-ease) backwards}
+h1{margin:0;font-size:27px;font-weight:560;letter-spacing:-.035em;line-height:1.3}
+.start-heading>p{margin:10px 0 0;color:var(--start-muted);font-size:12px;letter-spacing:.045em}
+.start-choices{display:grid;grid-template-columns:repeat(2,minmax(0,330px));gap:20px;width:min(680px,100%);margin-top:34px;perspective:1100px}
+.start-choice{
+  --brand-rgb:217,119,87;
+  --glow-x:50%;
+  --glow-y:40%;
+  --tilt-x:0deg;
+  --tilt-y:0deg;
+  --lift:0px;
+  --card-scale:1;
+  appearance:none;
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-height:282px;
+  padding:30px 28px 25px;
+  border:1px solid var(--start-line);
+  border-radius:22px;
+  background:linear-gradient(145deg,rgba(255,255,255,.2),transparent 45%),var(--start-card);
+  color:var(--start-text);
+  cursor:pointer;
+  box-shadow:0 3px 12px var(--start-shadow),inset 0 1px 0 rgba(255,255,255,.18);
+  transform:perspective(1100px) translate3d(0,var(--lift),0) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) scale(var(--card-scale));
+  transform-style:preserve-3d;
+  animation:start-card-arrive 360ms var(--start-ease) backwards;
+  transition:transform 180ms var(--start-ease),background-color 180ms ease,border-color 180ms ease,box-shadow 180ms ease,opacity 160ms ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.start-choice[data-executor=antigravity]{--brand-rgb:111,142,211;animation-delay:65ms}
+.dark .start-choice{background:linear-gradient(145deg,rgba(255,255,255,.035),transparent 48%),var(--start-card);box-shadow:0 4px 18px var(--start-shadow),inset 0 1px 0 rgba(255,255,255,.045)}
+.start-choice::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(310px circle at var(--glow-x) var(--glow-y),rgba(var(--brand-rgb),.18),transparent 68%);opacity:0;transition:opacity 220ms ease;pointer-events:none}
+.start-choice::after{content:"";position:absolute;top:0;left:14%;right:14%;height:1px;background:linear-gradient(90deg,transparent,rgba(var(--brand-rgb),.58),transparent);opacity:.22;transition:opacity 200ms ease;pointer-events:none}
+.start-logo{position:relative;display:grid;place-items:center;width:94px;height:94px;transform:translateZ(24px)}
+.start-logo::before{content:"";position:absolute;inset:-5px;border-radius:50%;background:radial-gradient(circle,rgba(var(--brand-rgb),.23),rgba(var(--brand-rgb),.055) 45%,transparent 70%);opacity:.35;transform:scale(.82);transition:opacity 220ms ease,transform 260ms var(--start-ease)}
+.start-logo::after{content:"";position:absolute;inset:4px;border:1px solid rgba(var(--brand-rgb),.32);border-radius:50%;opacity:0;transform:scale(.8)}
+.start-choice img{position:relative;display:block;object-fit:contain;width:70px;height:70px;filter:drop-shadow(0 7px 12px rgba(var(--brand-rgb),.12));transition:transform 220ms var(--start-ease),filter 220ms ease;animation:start-logo-arrive 420ms var(--start-ease) backwards}
+.start-choice h2{font:560 22px/1.35 "Segoe UI","Noto Sans SC",sans-serif;letter-spacing:-.025em;margin:15px 0 0;transform:translateZ(16px)}
+.start-choice-action{display:inline-flex;align-items:center;gap:7px;margin-top:16px;color:var(--start-muted);font-size:12px;line-height:1.5;opacity:.7;transform:translateZ(12px);transition:opacity 180ms ease,color 180ms ease}
+.start-choice-action svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:transform 180ms var(--start-ease)}
+.start-choice:hover,.start-choice:focus-visible{--lift:-6px;--card-scale:1.006;background-color:var(--start-hover);border-color:rgba(var(--brand-rgb),.4);box-shadow:0 22px 48px -22px rgba(var(--brand-rgb),.32),0 14px 38px -20px var(--start-shadow),inset 0 1px 0 rgba(255,255,255,.24)}
+.dark .start-choice:hover,.dark .start-choice:focus-visible{box-shadow:0 24px 52px -22px rgba(var(--brand-rgb),.3),0 18px 42px -20px #000,inset 0 1px 0 rgba(255,255,255,.065)}
+.start-choice:hover::before,.start-choice:focus-visible::before{opacity:1}
+.start-choice:hover::after,.start-choice:focus-visible::after{opacity:.85}
+.start-choice:hover .start-logo::before,.start-choice:focus-visible .start-logo::before{opacity:.9;transform:scale(1.12)}
+.start-choice:hover img,.start-choice:focus-visible img{transform:translateY(-2px) scale(1.055);filter:drop-shadow(0 10px 17px rgba(var(--brand-rgb),.24))}
+.start-choice:hover .start-choice-action,.start-choice:focus-visible .start-choice-action{color:rgb(var(--brand-rgb));opacity:1}
+.start-choice:hover .start-choice-action svg{transform:translateX(3px)}
+.start-choice:active{--lift:-2px;--card-scale:.99}
+.start-choice:focus-visible,.start-caption button:focus-visible{outline:2px solid var(--start-focus);outline-offset:4px}
+.start-choice:disabled{cursor:progress}
+.start-choice.opening{--lift:-3px;--card-scale:1.018;border-color:rgba(var(--brand-rgb),.62)}
+.start-choice.opening::before{opacity:1}
+.start-choice.opening .start-logo::before{opacity:1;transform:scale(1.18)}
+.start-choice.opening .start-logo::after{animation:start-confirm 460ms var(--start-ease)}
+.start-choices.leaving .start-choice:not(.opening){opacity:.28;--lift:4px;--card-scale:.975}
+.start-choices.leaving .start-choice{transition:opacity 160ms ease,transform 160ms ease,border-color 160ms ease}
+#start-status{margin:16px 0 0;min-height:20px;color:var(--start-muted);font-size:12px;text-align:center}
+@keyframes start-fade{from{opacity:0}to{opacity:1}}
+@keyframes start-heading-arrive{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+@keyframes start-card-arrive{from{opacity:0;transform:translateY(13px) scale(.982)}to{opacity:1;transform:none}}
+@keyframes start-logo-arrive{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes start-confirm{0%{opacity:0;transform:scale(.82)}35%{opacity:.7}100%{opacity:0;transform:scale(1.35)}}
+@keyframes start-drift-claude{from{transform:translate3d(-2%,-1%,0) scale(.96)}to{transform:translate3d(8%,6%,0) scale(1.07)}}
+@keyframes start-drift-antigravity{from{transform:translate3d(3%,3%,0) scale(1.04)}to{transform:translate3d(-7%,-5%,0) scale(.96)}}
+@media(max-width:650px){main{padding:18px 24px 34px}.start-choices{max-width:480px;gap:14px;margin-top:28px}.start-choice{min-height:240px;padding:24px 16px 20px}.start-logo{width:80px;height:80px}.start-choice img{width:60px;height:60px}.start-choice h2{font-size:18px;margin-top:12px}.start-choice-action{margin-top:12px}}
+@media(max-height:620px){main{padding-top:12px;padding-bottom:28px}.start-heading>p{margin-top:6px}.start-choices{margin-top:22px}.start-choice{min-height:218px;padding-top:18px;padding-bottom:17px}.start-logo{width:72px;height:72px}.start-choice img{width:56px;height:56px}.start-choice h2{margin-top:9px}.start-choice-action{margin-top:9px}#start-status{margin-top:10px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;transform:none!important}.start-particles{display:none!important}.start-atmosphere{will-change:auto}.start-atmosphere span{will-change:auto}}

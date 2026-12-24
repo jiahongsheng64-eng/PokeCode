@@ -1,0 +1,39 @@
+{
+  "version": "0.4.17-personal.196",
+  "upstream_tag": "v0.4.17",
+  "upstream_commit": "7ab832476c85f9c56b204b78e81062bc3db6f670",
+  "snapshot_date": "2026-12-16",
+  "desktop_stack": {
+    "xrdp": "0.10.6.1",
+    "xorgxrdp": "0.10.5",
+    "codec": "H.264/x264",
+    "recipe": 1
+  },
+  "upstream_client_version": "0.4.17",
+  "gateway_overlay": {
+    "src/PokeCode.Core/Remote/desktop_gateway.py": "desktop_gateway.py",
+    "tools/desktop-api/server.py": "server.py",
+    "tools/desktop-api/device_bridge.py": "device_bridge.py",
+    "tools/desktop-api/configure_cloudcli.py": "configure_cloudcli.py",
+    "tools/desktop-api/desktop_status.py": "desktop_status.py",
+    "tools/desktop-api/workbench_api.py": "workbench_api.py",
+    "tools/desktop-api/workbench_store.py": "workbench_store.py",
+    "tools/desktop-api/workbench_files.py": "workbench_files.py",
+    "tools/desktop-api/workbench_actions.py": "workbench_actions.py",
+    "tools/desktop-api/workbench_workspace.py": "workbench_workspace.py",
+    "tools/desktop-api/workbench_checkpoints.py": "workbench_checkpoints.py",
+    "tools/desktop-api/workbench_tasks.py": "workbench_tasks.py",
+    "tools/desktop-api/workbench_usage.py": "workbench_usage.py",
+    "tools/desktop-api/claude_usage.py": "claude_usage.py",
+    "tools/desktop-api/workbench_cloudcli.py": "workbench_cloudcli.py",
+    "tools/desktop-api/claude_accounts.py": "claude_accounts.py",
+    "tools/desktop-api/claude_account_runtime.mjs": "claude_account_runtime.mjs",
+    "tools/desktop-api/workbench_replication.py": "workbench_replication.py",
+    "tools/desktop-api/claude_session_runtime.mjs": "claude_session_runtime.mjs",
+    "tools/desktop-api/cli_session_patch.py": "cli_session_patch.py",
+    "tools/desktop-api/antigravity_runtime.py": "antigravity_runtime.py",
+    "tools/desktop-api/antigravity_management.py": "antigravity_management.py",
+    "tools/desktop-api/antigravity_backend.py": "antigravity_backend.py"
+  },
+  "desktop_helper": "personal/status-line.ps1"
+}

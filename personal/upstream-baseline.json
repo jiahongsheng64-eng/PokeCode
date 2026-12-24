@@ -1,0 +1,15 @@
+{
+  "upstream_tag": "v0.4.17",
+  "upstream_commit": "7ab832476c85f9c56b204b78e81062bc3db6f670",
+  "sha256": {
+    "claude_usage.py": "006b27a6cb261140900003a0928a825067bfd0154c85856f06b14231e6b00564",
+    "configure_cloudcli.py": "c1e0fd1e54a04d58b6b5885cb7f46e9852338a78ac4e735011c29038d3026c3c",
+    "device_bridge.py": "da2654e4cb8b6b0f8edb3ec7e4890127206bc0607b8db57b747954cea25b3352",
+    "device_service.py": "80d10fab1cdf70d31a3065ef8b51a3462ac222a2ec8afd8267ca39b6d4cbe626",
+    "gateway_directory.py": "ee954f66bc7892d75bfd57a256b1b1f53b7a4565af057fc8312db239a985f1bf",
+    "host_control_mcp.py": "cf488d85c7b2deb129a4e3593568532ce77f8283c8e08bf592800c00670d8201",
+    "management.py": "7f37aac17e04636a9632504c83d65d27dfd2c5a252502620b8f3b2f444e30f68",
+    "pricing.py": "54ea7a02464b238ab921b43b6c3b430651708c97396974f7c69ecc49edb2254b",
+    "prompt_review.py": "bdabaa465808698c5308572ae4506e5230fc79e8a4f6ecb00621b47bd2821f91"
+  }
+}

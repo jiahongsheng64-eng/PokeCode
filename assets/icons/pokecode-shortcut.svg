@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="PokeCode">
+  <defs>
+    <radialGradient id="sunrise" cx=".21" cy=".05" r=".88">
+      <stop stop-color="#ffad49"/>
+      <stop offset=".50" stop-color="#ff7838"/>
+      <stop offset=".82" stop-color="#ff5841"/>
+      <stop offset="1" stop-color="#f44350"/>
+    </radialGradient>
+    <linearGradient id="orbit" x1=".13" y1="1" x2=".81" y2="0">
+      <stop stop-color="#4831c9"/>
+      <stop offset=".43" stop-color="#6538e8"/>
+      <stop offset=".78" stop-color="#8351fc"/>
+      <stop offset="1" stop-color="#a072ff"/>
+    </linearGradient>
+    <linearGradient id="iris" x1=".2" y1="0" x2=".75" y2="1">
+      <stop stop-color="#ff9b40"/>
+      <stop offset="1" stop-color="#ff4a39"/>
+    </linearGradient>
+  </defs>
+  <path id="cap" fill="url(#orbit)" d="M42 92 C47 46 80 10 133 10 H141 C194 10 227 46 232 92 H175.97435053981016 A40 40 0 0 0 98.02564946018984 92Z"/>
+  <path id="stem" fill="url(#sunrise)" d="M42 110 H98.02564946018984 A40 40 0 0 0 175.97435053981016 110 H232 C227 156 194 192 141 192 H89.93166600596183 L86.86205198338921 217 Q86.24812917887468 222 80.87977549616596 225 L36.30129971720497 246 Q24.68737691269045 251 26.160791643525307 239Z"/>
+  <circle id="hub" cx="137" cy="101" r="22" fill="url(#iris)"/>
+</svg>

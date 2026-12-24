@@ -1,0 +1,35 @@
+/* Project badges share the toolbar's rounded, restrained line weight. */
+.wb-project-symbol { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--wb-muted); }
+.wb-project-symbol svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.wb-enabled .wb-breadcrumb small { display: inline-flex; gap: 8px; align-items: center; max-width: 220px; font-size: 13px; }
+.wb-breadcrumb small > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.wb-enabled .wb-project-open { gap: 8px; }
+.wb-enabled .wb-icon svg,.wb-enabled .wb-workspace-controls svg,.wb-enabled .wb-chip svg,.wb-enabled .wb-project-fold svg { stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
+.wb-enabled .wb-workspace-controls .wb-icon { width: 32px; height: 32px; border-radius: 8px; padding: 7px; }
+.wb-enabled .wb-workspace-controls .wb-icon svg { width: 18px; height: 18px; }
+.wb-enabled .wb-topbar #o-chat-menu { width: 30px; height: 30px; }
+.wb-enabled #wb-cli-process { margin-right: 4px; }
+#wb-modal .wb-project-name-input { display: flex; align-items: center; gap: 0; width: 100%; box-sizing: border-box; border: 1px solid var(--wb-border); border-radius: 11px; background: var(--wb-bg); margin: 0 0 16px; }
+#wb-modal .wb-project-name-input:focus-within { border-color: var(--wb-muted); }
+#wb-modal .wb-project-name-input > button { display: grid; place-items: center; flex: none; width: 42px; height: 40px; padding: 10px; border: 0; border-radius: 10px 0 0 10px; background: transparent; color: var(--wb-muted); cursor: pointer; }
+#wb-modal .wb-project-name-input > button:hover { background: var(--wb-raised); }
+#wb-modal .wb-project-name-input svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+#wb-modal.wb-polished-dialog .wb-project-name-input > input { flex: 1; min-width: 0; height: 40px; margin: 0; padding: 8px 12px 8px 4px; border: 0; border-radius: 10px; background: transparent; box-shadow: none; font-size: 14px; }
+.wb-project-icon-picker { position: fixed; inset: auto; width: min(308px,calc(100vw - 24px)); box-sizing: border-box; padding: 12px; margin: 0; border: 1px solid var(--wb-border); border-radius: 14px; background: var(--wb-panel); color: var(--wb-text); box-shadow: 0 12px 40px #0003; font: 13px/1.5 var(--wb-font); }
+.wb-icon-search { display: block; margin: 0 0 12px; }
+.wb-project-icon-picker .wb-icon-search input { width: 100%; min-height: 34px; height: 34px; box-sizing: border-box; margin: 0; padding: 7px 10px; border: 1px solid var(--wb-border); border-radius: 8px; background: var(--wb-bg); color: var(--wb-text); font: inherit; }
+.wb-icon-colors,.wb-icon-grid { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 5px; }
+.wb-icon-colors { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--wb-border); }
+.wb-icon-colors button,.wb-icon-grid button { display: grid; place-items: center; min-width: 0; width: 100%; height: 31px; padding: 6px; margin: 0; border: 0; border-radius: 7px; background: transparent; color: var(--wb-text); cursor: pointer; }
+.wb-icon-colors .wb-icon-swatch::after { content: ""; width: 19px; height: 19px; border-radius: 50%; background: var(--icon-swatch); box-shadow: inset 0 0 0 1px #0001; }
+.wb-icon-colors button[aria-pressed=true],.wb-icon-grid button[aria-pressed=true],.wb-icon-grid button:hover { background: var(--wb-raised); }
+.wb-icon-grid svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.wb-icon-grid p { grid-column: 1 / -1; color: var(--wb-muted); margin: 12px 0; text-align: center; }
+.wb-project-icon-picker .wb-icon-default { border: 0; padding: 8px 4px 0; background: transparent; color: var(--wb-muted); font: inherit; cursor: pointer; }
+.wb-project-icon-picker button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -1px; }
+@media(max-width:740px) { .wb-enabled .wb-breadcrumb small { max-width: 120px; } }
+/* The project is an icon beside the conversation title, with a separate tooltip. */
+.wb-enabled #wb-project-label { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; width: 28px; height: 28px; max-width: 28px; border-radius: 7px; padding: 0; }
+.wb-enabled #wb-project-label[hidden] { display: none; }
+.wb-enabled #wb-project-label:hover,.wb-enabled #wb-project-label:focus-visible { background: var(--wb-raised); outline: none; }
+.wb-project-name-tooltip { position: fixed; inset: auto; max-width: min(280px,calc(100vw - 24px)); margin: 0; padding: 8px 12px; border: 0; border-radius: 10px; background: var(--wb-text); color: var(--wb-bg); box-shadow: 0 4px 14px #0002; font: 500 13px/1.5 var(--wb-font); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; pointer-events: none; }

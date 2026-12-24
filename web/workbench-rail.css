@@ -1,0 +1,15 @@
+.wb-main{position:relative}.wb-chat-scroll{scrollbar-width:none}.wb-chat-scroll::-webkit-scrollbar{display:none}
+.conversation-rail{position:absolute;left:10px;width:38px;z-index:7;cursor:pointer;touch-action:none;outline:none}
+.conversation-rail[hidden],.conversation-scrollbar[hidden],.conversation-preview[hidden]{display:none!important}
+.conversation-tick{position:absolute;left:2px;width:6px;height:2px;background:var(--wb-muted);opacity:.35;transform:translateY(-50%);transition:width 140ms cubic-bezier(.2,.8,.2,1),opacity 140ms ease,background-color 140ms ease;pointer-events:none}
+.conversation-tick.current{opacity:.95;background:var(--wb-text)}.conversation-tick.hovered{opacity:1;background:var(--wb-text)}
+.conversation-rail:focus-visible,.conversation-scrollbar:focus-visible{outline:1px solid var(--wb-dim);outline-offset:2px;border-radius:5px}
+.conversation-preview{position:absolute;z-index:12;box-sizing:border-box;width:420px;padding:13px 15px;border:1px solid var(--wb-border);border-radius:16px;background:var(--wb-raised);color:var(--wb-text);box-shadow:0 8px 28px #0002;pointer-events:none;animation:rail-preview-in 120ms ease-out;font-family:var(--wb-font)}
+.conversation-preview strong{display:block;font-size:14px;line-height:1.5;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.conversation-preview p{font-size:13px;line-height:1.65;color:var(--wb-muted);margin:7px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.conversation-preview p[hidden]{display:none}
+.conversation-preview small{display:block;margin-top:8px;font-size:11px;line-height:1.4;color:var(--wb-dim)}
+.conversation-scrollbar{position:absolute;right:1px;width:12px;z-index:6;opacity:0;touch-action:none;cursor:default;transition:opacity 220ms ease;outline:none}
+.conversation-scrollbar.scrolling,.conversation-scrollbar:hover,.conversation-scrollbar.dragging,.conversation-scrollbar:focus-visible{opacity:1}
+.conversation-scrollthumb{position:absolute;top:0;right:3px;width:4px;border-radius:5px;background:var(--wb-muted);opacity:.55;min-height:28px}.conversation-scrollbar:hover .conversation-scrollthumb,.conversation-scrollbar.dragging .conversation-scrollthumb{width:6px;opacity:.8}
+@keyframes rail-preview-in{from{opacity:0;transform:translateX(-3px)}to{opacity:1;transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){.conversation-tick,.conversation-scrollbar{transition:none}.conversation-preview{animation:none}}

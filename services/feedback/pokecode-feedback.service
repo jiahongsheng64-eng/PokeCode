@@ -1,0 +1,23 @@
+[Unit]
+Description=PokeCode feedback and basic usage statistics
+After=network.target
+[Service]
+User=pokecode-feedback
+Group=pokecode-feedback
+WorkingDirectory=/opt/pokecode-feedback
+ExecStart=/usr/bin/python3 /opt/pokecode-feedback/server.py
+Environment=POKECODE_PORT=18761
+Environment=POKECODE_DB=/var/lib/pokecode-feedback/data.sqlite3
+StateDirectory=pokecode-feedback
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

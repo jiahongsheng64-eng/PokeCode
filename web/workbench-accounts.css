@@ -1,0 +1,13 @@
+.claude-account-row{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:15px 0;border-bottom:1px solid var(--wb-border)}.claude-account-row>div{min-width:0}.claude-account-row small{display:block;color:var(--wb-muted);font-size:12px;overflow-wrap:anywhere}.claude-account-row>div:last-child{display:flex;gap:5px;flex-wrap:wrap}#claude-account-add{margin-top:18px}#claude-account-add input,#claude-account-login input{flex:1;min-width:0}#claude-account-login form{margin:12px 0}.wb-modal:has(#claude-account-list){width:min(620px,calc(100vw - 32px))}@media(max-width:800px){.claude-account-row{align-items:flex-start;flex-direction:column}}
+.wb-workspace-footer .wb-workspace-account-name { min-width: 0; max-width: 110px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--wb-dim); }
+.wb-workspace-footer [data-claude-accounts] .wb-workspace-chevron { margin-left: 0; }
+.wb-claude-account-menu { padding: 5px; border-radius: 12px; }
+.wb-executor-quota-group>strong { display:block; margin:9px 0 7px; color:var(--wb-text); font:500 11px/1.5 var(--wb-font); }
+.wb-executor-quota-group+.wb-executor-quota-group { border-top:1px solid var(--wb-border); padding-top:5px; }
+.claude-account-menu-heading { padding: 6px 9px 8px; color: var(--wb-muted); font: 400 12px/1.5 var(--wb-font); }
+.wb-claude-account-menu .claude-account-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 34px; padding: 7px 9px; margin: 0; box-sizing: border-box; border: 0; border-radius: 7px; background: transparent; color: var(--wb-text); font: 400 13px/1.5 var(--wb-font); text-align: left; cursor: pointer; }
+.claude-account-option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude-account-option > svg { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.wb-claude-account-menu .claude-account-option:is(:hover,:focus-visible) { background: var(--wb-raised); outline: none; }
+.claude-account-menu-separator { height: 1px; margin: 5px 7px; background: var(--wb-border); }
+@media(forced-colors:active) { .wb-claude-account-menu .claude-account-option:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; } }
